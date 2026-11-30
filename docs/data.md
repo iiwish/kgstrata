@@ -143,7 +143,8 @@ type LocalizedText = string | { [locale: string]: string }
 `parent` means "contains": a table contains its fields, a concept can contain its properties. Parent and child must be in the same layer.
 
 - **Collapsed (default):** children are not drawn. Relations attached to a child are drawn on its nearest drawn ancestor. Several relations that end up between the same two drawn nodes with the same `type` are merged into one, and their weights are added. A relation whose two ends fold into the same node (two fields of one table) is not drawn.
-- **Expanded:** `strata.expand(id)`, `setExpanded(ids)`, the `expanded` option, or a double-click. The children are drawn in a ring around the parent and their relations go back to them. Top-level nodes do not move.
+- **Expanded:** `strata.expand(id)`, `setExpanded(ids)`, the `expanded` option, or a double-click. The children are drawn as a card next to the parent: rows of names in columns, at most 20 rows per column. Children mapped to another layer come first, one section per node they map to (the largest section first), then children with a relation to another node of the layer (foreign keys), then the rest; within a section, data order. A mapped child takes the colour of what it maps to, the rest are grey. The card goes on the side of the parent with the fewest other nodes. Their relations go back to them. Top-level nodes do not move, and expanding one node does not move another's card.
+- **Wide tables:** an expanded node draws at most `childLimit` children (a `Strata` option, default 40). Children that carry a relation (they or a descendant) are always drawn; children without any fill up to the limit in data order, and the rest stay folded. The parent's name then ends with how many are not drawn (`orders  +110`), and `ResolvedNode.more` holds the number. `childLimit: Infinity` draws all.
 
 So you can write mappings at field level and let the weight follow:
 

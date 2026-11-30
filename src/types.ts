@@ -189,10 +189,12 @@ export interface ResolvedNode {
   attrs?: Attrs
   /** Descendants folded into it and not drawn (ids). Absent when there are none. */
   folds?: string[]
+  /** Expanded, but this many of its children are not drawn: they carry no relation and the node has more children than `childLimit`. Absent when all are drawn. */
+  more?: number
 }
 
 /** A normalized node: a `ResolvedNode` plus its layer. */
-export interface NormalNode extends Omit<ResolvedNode, 'folds'> {
+export interface NormalNode extends Omit<ResolvedNode, 'folds' | 'more'> {
   /** Index in `layers`. */
   layer: number
 }

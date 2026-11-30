@@ -34,6 +34,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `hidden` | `string[]` | `[]` | 一开始就隐藏的层。 |
 | `expanded` | `string[]` | `[]` | 一开始就展开的节点（子节点画出来）。 |
 | `colorBy` | `Record<string, string>` | 每层自己的维度 | 让一层按另一个维度着色（层的 id → 维度的 id），位置不动。之后用 `setColorBy` 换。见[按另一个维度着色](#按另一个维度着色)。 |
+| `childLimit` | `number` | `40` | 一个展开的节点最多画几个子节点。带关系的子节点都画；不带的按数据顺序补到上限，其余的仍收着（父节点的名字后面跟着 `+N`）。`Infinity` 全画。见 [data.zh-CN.md](data.zh-CN.md#包含和上卷)。 |
 | `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，一屏的上限，和名字最宽多少。之后用 `setLabels` 换。见[名字](#名字)。 |
 | `nodeStyles` | `Record<string, NodeStyle>` | 内置的几种 | 节点的 `type` → `{ shape?, mono?, childNoun? }`，盖在 `DEFAULT_NODE_STYLES` 上。见 [data.zh-CN.md](data.zh-CN.md#节点nodespec)。 |
 | `locale` | `Locale`（`string`） | `'en'` | 问题描述、报错、面板和插件文字的语言。内置 `'en'`、`'zh-CN'`，别的先 `registerLocale`。code 不变。之后用 `setLocale` 换。 |

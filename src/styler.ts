@@ -288,7 +288,9 @@ export class Styler {
       o.color = r.color
       o.ghost = false
       o.pulse = 0
-      o.badge = null
+      // 展开着、还有不带关系的子节点没画（超过 childLimit）：名字后面跟上没画的个数
+      const more = m.specs[i].more
+      o.badge = more ? `+${more}` : null
       o.label2 = null
       // 序号归用强调串的插件（路径回放），这里一律清掉
       o.step = 0
