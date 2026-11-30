@@ -120,7 +120,7 @@ diff.exit()                         // back to the normal view
 await diff.show(before, after, { replaces: { 'onto:party': ['onto:person', 'onto:company'] } })
 ```
 
-Expanding or collapsing a node while comparing re-runs the comparison at the new level of detail. Collapsed, a field added to a table shows as a changed table (its folded children are an attribute) and a changed mapping weight. `setLocale` (when the plugin has no `locale` of its own) and `setTheme` re-run it too. A re-comparison keeps the view's `layer`, `t` and `selectedHunk` when that hunk id still exists.
+Expanding or collapsing a node while comparing re-runs the comparison at the new level of detail. Collapsed, a field added to a table shows as a changed table (its folded children are an attribute) and a changed mapping weight. `setLocale` (when the plugin has no `locale` of its own, or when either version has names given per language) and `setTheme` re-run it too. Names given per language ([`LocalizedText`](data.md#names-in-several-languages)) are picked in the instance's language for both versions before comparing, so switching languages is never a rename; a change only in another language's text shows once that language is picked. A re-comparison keeps the view's `layer`, `t` and `selectedHunk` when that hunk id still exists.
 
 ### View state
 

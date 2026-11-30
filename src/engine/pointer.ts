@@ -111,6 +111,7 @@ export function nodeInfo(c: Core, i: number, inMode: boolean): NodeInfo {
     id: n.id,
     // 全景里名字就是数据里的；模式画的名字可能不一样（kgdiff 给改名的节点出新名字），按它画的来
     label: look?.label?.text ?? spec?.label ?? n.id,
+    type: spec?.type ?? null,
     layer: layer?.id ?? '',
     layerName: layer?.name ?? '',
     group: group?.id ?? null,

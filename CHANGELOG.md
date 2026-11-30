@@ -10,11 +10,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **`strata.ready()`, `strata.layoutInfo` and the `layout` event** (`LayoutInfo`: `pending`, `worker`, `nodes`, `ms`, `error?`): when the data passed to `setData` is drawn, and whether its layout is still running. React: the `onLayout` prop and `useStrataState(strata, 'layout')`.
 - **`NodeSpec.importance`**: the node's importance 0..1 (size, brightness, which names go first), and `ResolvedNode.importance`. New warning `bad-importance` for values outside 0..1.
 - docs/api.md: how to cache a layout with the `layout` option and `layoutToJSON` / `layoutFromJSON` ("Caching a layout").
+- **Names in several languages.** `NodeSpec.label`, `LayerSpec.name`, `GroupSpec.name`, `GroupingSpec.name` and `RelationSpec.label` take a `LocalizedText`: a string, or a record by language (`{ en: 'Company', 'zh-CN': '企业' }`) looked up along the instance language's fallback chain like `NodeStyle.childNoun`. Names are picked in `normalize(data, { locale })`, so `Normalized`, `Resolved`, `NodeInfo`, `LayerInfo` and plugins see plain strings. `setLocale` picks them again and redraws labels, plate captions and panels without a new layout (plugins get `onChange('model')`, `layers` is emitted); data with only strings is not touched. Comparing versions compares the names picked in the current language, so switching languages is never a rename. `<PathList>` and `<AuditPanel>` pick names from `strata.data` in the panel's language; `nodeInfoFrom(data, locale?)` takes the language. New type `LocalizedText`, new warning `bad-label` (a name that is neither a string nor a record of strings; the id is used). See docs/data.md ("Names in several languages").
+- **`NodeInfo.type`** (hover and select events): the node's `type`, `null` when the data gives none.
 
 ### Changed
 
 - **Expanded children are ranked by degree among their siblings.** Before, every child (field) had importance 0.2 unless given; now fields with more relations come first when names give way on screen. Children's importance no longer counts towards "hub" in the diff plugin's quiet background.
 - **`strata.data` (and `StrataContext.data`) is the data drawn now.** It is the same as "the object last passed to `setData`" except while a background layout runs, when it is still the previous data.
+- **The input name fields are typed `LocalizedText`** instead of `string`. Code that reads `data.nodes[i].label` (or a layer or group name) from `StrataData` as a string no longer type-checks; read the normalized data, `NodeInfo` / `LayerInfo`, or use `pickText(value, locale)`.
+- **A node without a usable label shows its id**, and a layer or group without a usable name shows its id, with a `bad-label` warning. Before, a non-string label was passed through as is.
 
 ### Deprecated
 

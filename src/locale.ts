@@ -31,6 +31,7 @@ const EN = {
   'issue.duplicate-relation-implicit': 'Two identical relations {relation}: give each an explicit id when the same pair of nodes has several relations of the same type',
   'issue.self-relation': 'Relation {relation} connects a node to itself and will not be drawn',
   'issue.bad-relation-weight': 'Weight of relation {relation} should be a positive number; treated as 1',
+  'issue.bad-label': 'The name of {item} should be a string or a language → string record such as { en: "…" }; the default is used instead',
   // ── 报错 ──
   'error.plugin-installed': 'Plugin {name} is already installed',
   'error.view-core-key': 'View key {key} belongs to the core; plugins cannot register it',
@@ -118,6 +119,7 @@ const ZH_CN: Record<MessageKey, string> = {
   'issue.duplicate-relation-implicit': '有两条一样的关系 {relation}：同一对节点之间有几条同类型的关系时要自己写 id',
   'issue.self-relation': '关系 {relation} 两端是同一个节点，不会画出来',
   'issue.bad-relation-weight': '关系 {relation} 的 weight 应是正数，按 1 算',
+  'issue.bad-label': '{item} 的名字应是字符串，或者“语言 → 字符串”的对象（如 { en: "…" }）；改用缺省的',
   'error.plugin-installed': '插件 {name} 已经装过了',
   'error.view-core-key': '视图状态的 {key} 是核心的，插件不能登记',
   'error.view-key-taken': '视图状态的 {key} 已经有插件登记了',
@@ -253,10 +255,11 @@ function lookup(locale: Locale | undefined, key: MessageKey): string {
   return EN[key]
 }
 
-/** Picks a word for a language (such as `NodeStyle.childNoun`): a string is used as is; a language → word record is looked up along the fallback chain, else its first entry. `null` when not given. */
-export function pickText(value: string | Readonly<Partial<Record<Locale, string>>> | undefined, locale: Locale | undefined): string | null {
-  if (value === undefined) return null
+/** Picks a text for a language (`LocalizedText`: node labels, layer and group names, `NodeStyle.childNoun`): a string is used as is; a language → text record is looked up along the fallback chain, else its first entry. `null` when not given or not text. */
+export function pickText(value: string | Readonly<Partial<Record<Locale, string>>> | null | undefined, locale: Locale | undefined): string | null {
   if (typeof value === 'string') return value
+  // 数据是用户给的：null、数字、数组都可能出现，不当名字
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
   for (const loc of fallbackChain(locale)) if (Object.hasOwn(value, loc) && typeof value[loc] === 'string') return value[loc]!
   const first = Object.values(value).find((v) => typeof v === 'string')
   return first ?? null

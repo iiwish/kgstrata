@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { HeroInfo, HoverInfo, LayerInfo, Strata } from '../src/engine'
-import { StrataError, message } from '../src/locale'
+import { StrataError, message, pickText } from '../src/locale'
 import { Emitter, type StrataEvents, type StrataPlugin } from '../src/plugin'
 import { CANVAS_CSS, StrataCanvas, canvasFallback } from '../src/react/canvas'
 import { themeRule, themeVars } from '../src/react/store'
@@ -139,7 +139,7 @@ describe('其他核心面板', () => {
   })
 
   it('悬停提示：名字、层名 · 组名、能展开的写“N 个字段”（名词按节点类型）', () => {
-    const info: HoverInfo = { id: 't', label: 'orders', layer: 'table', layerName: '物理表', group: 'domain/order', groupName: '订单', folds: 12, childNoun: '字段', expanded: false, pointer: { x: 100, y: 50 } }
+    const info: HoverInfo = { id: 't', label: 'orders', type: 'table', layer: 'table', layerName: '物理表', group: 'domain/order', groupName: '订单', folds: 12, childNoun: '字段', expanded: false, pointer: { x: 100, y: 50 } }
     expect(html(<NodeTip info={null} />)).toBe('')
     const zh = html(<NodeTip info={info} locale="zh-CN" />)
     expect(zh).toContain('role="tooltip"')
@@ -153,7 +153,7 @@ describe('其他核心面板', () => {
   })
 
   it('悬停提示：没配名词时是中性的说法', () => {
-    const info: HoverInfo = { id: 'c', label: '客户', layer: 'onto', layerName: '本体', group: null, groupName: null, folds: 3, childNoun: null, expanded: false, pointer: { x: 0, y: 0 } }
+    const info: HoverInfo = { id: 'c', label: '客户', type: null, layer: 'onto', layerName: '本体', group: null, groupName: null, folds: 3, childNoun: null, expanded: false, pointer: { x: 0, y: 0 } }
     expect(tipLines(info, textFor(null, 'zh-CN'))).toEqual({ where: '本体', fold: '内含 3 项 · 双击展开' })
     expect(tipLines(info, textFor(null, 'en'))).toEqual({ where: '本体', fold: '3 inside · double-click to expand' })
     expect(tipLines({ ...info, folds: 0 }, textFor(null, 'en')).fold).toBe(null)
@@ -266,7 +266,7 @@ describe('看变化的面板', () => {
 describe('审计的面板', () => {
   const data = panorama('en')
   const audit = auditMappings(data)
-  const label = (id: string) => data.nodes.find((n) => n.id === id)?.label ?? id
+  const label = (id: string) => pickText(data.nodes.find((n) => n.id === id)?.label, 'en') ?? id
 
   it('缺口按组列出：走不通的关系、没映射的两层节点、没用到的外键、只被路径用到的外键', () => {
     const items = auditItems(audit, label)

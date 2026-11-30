@@ -15,7 +15,7 @@
 import { mixHex } from '../color.js'
 import { buildModel, nodeColor, type Model } from '../model.js'
 import { Emitter, type ModeHandle, type StrataContext, type StrataMode, type StrataPlugin } from '../plugin.js'
-import { project } from '../resolve.js'
+import { hasLocalizedText, project } from '../resolve.js'
 import { Styler, type StyleState } from '../styler.js'
 import type { Theme } from '../theme.js'
 import type { EdgeLook, Looks, StrataLayout } from '../types.js'
@@ -243,6 +243,10 @@ function install(ctx: StrataContext): AuditApi {
     if (change === 'data') drop()
     // 换了主题：模型、颜色按新主题重来
     if (change === 'theme' && state) show(state.opts)
+  })
+  // 换了语言：按语言给的名字换成新语言的，重画一遍
+  ctx.on('locale', () => {
+    if (state && ctx.data && hasLocalizedText(ctx.data)) show(state.opts)
   })
   // 审计按全部收起来算、也这么画：审计时展开、收起不改画面，交还时全景再按新的展开状态重建
   ctx.onExpand(() => !!state && !!handle?.active)

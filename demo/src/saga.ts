@@ -66,7 +66,7 @@ export const fid = (id: string) => `f:${id}`
 export const eid = (id: string) => `e:${id}`
 
 export interface Saga {
-  groups(lang?: DemoLang): GroupSpec[]
+  groups(lang?: DemoLang): (GroupSpec & { name: string })[]
   panorama(lang?: DemoLang): StrataData
   layered(count: number, lang?: DemoLang): StrataData
   diffAfter(base: StrataData, lang?: DemoLang): StrataData
@@ -104,7 +104,7 @@ export function makeSaga(parts: SagaParts): Saga {
   for (const [, , sides, fam] of S.people) if (fam && !firstMember.has(fam)) firstMember.set(fam, sides)
   const grp = (g: string | undefined) => (g !== undefined ? { camp: g } : undefined)
 
-  const groups = (lang: DemoLang = 'zh'): GroupSpec[] => S.groups.map((g) => ({ id: g.id, name: say(g.name, lang), color: g.color }))
+  const groups = (lang: DemoLang = 'zh'): (GroupSpec & { name: string })[] => S.groups.map((g) => ({ id: g.id, name: say(g.name, lang), color: g.color }))
 
   function panorama(lang: DemoLang = 'zh'): StrataData {
     const nodes: NodeSpec[] = [

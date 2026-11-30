@@ -11,7 +11,7 @@ import type { Locale } from '../locale.js'
 import { buildModel, type Model } from '../model.js'
 import { Emitter, type ModeHandle, type StrataContext, type StrataMode, type StrataPlugin } from '../plugin.js'
 import type { RendererBase } from '../renderer/index.js'
-import { project } from '../resolve.js'
+import { hasLocalizedText, project } from '../resolve.js'
 import type { Theme } from '../theme.js'
 import type { Looks, StrataData, StrataLayout } from '../types.js'
 import { buildStrataDiff, createDiffLooks, hunkIndex, type ChangeFamily, type DiffFrameState, type DiffView, type StrataDiff } from './adapter.js'
@@ -76,7 +76,10 @@ export interface DiffOptions {
    * Language of kgdiff's change descriptions, and the display names of untyped and containment relations.
    * Default: the core's language (`StrataOptions.locale`; after `setLocale` an open comparison is computed again).
    * kgdiff only knows `'en'` and `'zh-CN'`: other languages fall back along their chain (usually to `'en'`)
-   * for the descriptions; relation names still use the language itself.
+   * for the descriptions; relation names still use the language itself. Names given per language
+   * (`LocalizedText`) always follow the core's language: both versions are compared with names picked in
+   * that language, so switching languages is not a rename, and a change only in another language's text is
+   * not shown until that language is picked.
    */
   locale?: Locale
   /**
@@ -337,9 +340,10 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
     // 换了主题：两版的模型、kgdiff 的配色都按新主题重来
     if (change === 'theme') again()
   })
-  // 换了语言：没指定语言时，kgdiff 的变化说明按新语言重写
+  // 换了语言：没指定语言时，kgdiff 的变化说明按新语言重写；按语言给的名字跟着实例的语言，两版都换成新语言的名字再比
+  // （两版用同一种语言挑名字，换语言不会被当成改名）
   ctx.on('locale', () => {
-    if (options.locale === undefined) again()
+    if (options.locale === undefined || (input && (hasLocalizedText(input.before) || hasLocalizedText(input.after)))) again()
   })
   // 看变化时展开、收起：两版按新的展开状态重新比一遍
   ctx.onExpand(again)

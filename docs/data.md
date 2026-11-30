@@ -55,7 +55,7 @@ Rules that hold everywhere:
 | Field | Type | Notes |
 |---|---|---|
 | `id` | `string` | Unique among layers. |
-| `name` | `string` | Shown on the plate and in the layer list. |
+| `name` | `LocalizedText` | Shown on the plate and in the layer list. A string or per language, see [Names in several languages](#names-in-several-languages). |
 | `grouping` | `string?` | Id of the grouping this layer is coloured and partitioned by. Defaults to the first grouping. |
 
 There is no limit on the number of layers. Two is the core case (ontology over tables); a metrics layer above or a dashboard layer below works the same way. The engine picks one layer as the layout **anchor** (the one with the most mappings to other layers, or the `anchor` option); the other layers are aligned to it.
@@ -66,7 +66,7 @@ There is no limit on the number of layers. Two is the core case (ontology over t
 |---|---|---|
 | `id` | `string` | Unique across **all** layers. |
 | `layer` | `string` | Layer id. |
-| `label` | `string` | Display name. |
+| `label` | `LocalizedText` | Display name: a string or per language (`{ en: 'Order', 'zh-CN': '订单' }`). Missing or invalid: the id. |
 | `type` | `string?` | What it is: `'relation'`, `'table'`, `'field'`, your own types. Picks the shape through `nodeStyles`. |
 | `parent` | `string?` | Id of the node that contains this one, in the same layer. See [Containment](#containment-and-roll-up). |
 | `groups` | `Record<string, string>?` | Grouping id → group id. A node can belong to a group in several dimensions. |
@@ -104,7 +104,7 @@ new Strata(host, {
 | `id` | `string?` | Defaults to `` `${source}\|${type ?? ''}\|${target}` `` (`relationId()`). Give an explicit id when the same pair has several relations of the same type. |
 | `source`, `target` | `string` | Node ids. |
 | `type` | `string?` | `'fk'`, `'maps-to'`, … Relations are matched by `type` when rolled up and when comparing versions. |
-| `label` | `string?` | Display text. Defaults to `type`. |
+| `label` | `LocalizedText?` | Display text, a string or per language. Defaults to `type`. |
 | `weight` | `number?` | Positive number, default 1. For a mapping it means "how much of this lines up", e.g. the number of fields. |
 | `primary` | `boolean?` | Marks this mapping as the primary one for its nodes. Only meaningful across layers. Beats `weight`. |
 | `attrs` | `Attrs?` | Anything else: filter conditions, join keys. Not drawn; compared by `kgstrata/diff`. |
@@ -112,14 +112,31 @@ new Strata(host, {
 ### Groupings: `GroupingSpec` and `GroupSpec`
 
 ```ts
-interface GroupingSpec { id: string; name?: string; groups: GroupSpec[] }
-interface GroupSpec { id: string; name: string; color?: string /* #rrggbb */ }
+interface GroupingSpec { id: string; name?: LocalizedText; groups: GroupSpec[] }
+interface GroupSpec { id: string; name: LocalizedText; color?: string /* #rrggbb */ }
 ```
 
 - Each layer uses one grouping (`layer.grouping`, default: the first). A node's colour comes from its group in that grouping; nodes without a group get a neutral colour.
 - The anchor layer is divided into sectors, one per group of its grouping. Nodes of the same group sit together, so a colour covers an area instead of being scattered.
 - Group ids only need to be unique inside their grouping. Internally a group is `"<grouping>/<group>"`; `highlightGroup()` and `strata.group` accept and return that full form (a bare group id also works in `highlightGroup` when it is unambiguous).
 - Groups without `color` take colours from `theme.palette` in order.
+
+### Names in several languages
+
+Every name shown to people (`NodeSpec.label`, `LayerSpec.name`, `GroupSpec.name`, `GroupingSpec.name`, `RelationSpec.label`) is a `LocalizedText`: one string, or a record by language, the same as `NodeStyle.childNoun`.
+
+```ts
+type LocalizedText = string | { [locale: string]: string }
+
+{ id: 'onto:company', layer: 'onto', label: { en: 'Company', 'zh-CN': '企业' } }
+{ id: 'tbl:company', layer: 'table', label: 'company' } // the same in every language
+```
+
+- A record is looked up along the instance language's fallback chain (`fallbackChain(locale)`: a registered language, its fallback, …, then `'en'`), else its first entry. So `{ 'zh-CN': '顾客' }` shows `顾客` in English too, rather than the id.
+- Names are picked when the data is normalized (`normalize(data, { locale })`), so everything after that (`Resolved`, `NodeInfo.label`, `LayerInfo.name`, the layout provider, plugins) sees plain strings. `setLocale` picks them again and redraws labels, plate captions and panels; the layout, selection, expanded nodes and camera stay as they are. Data with only strings is not touched by `setLocale`.
+- `strata.data` returns the input as given, records included. To show a name from it yourself, use `pickText(value, strata.locale)`.
+- Comparing versions (`kgstrata/diff`) compares the names picked in the current language: a string and a record with the same text in that language are equal, and switching languages is never a rename. A change only in another language's text shows once that language is picked.
+- A name that is neither a string nor a record of strings (a number, `null`, an empty record, a record with a non-string value) is reported as `bad-label` and replaced by the id (by `type` for a relation).
 
 ## Containment and roll-up
 
@@ -193,6 +210,7 @@ interface DataIssue {
 | `duplicate-relation` | error | Two relations with the same explicit `id`. | The later one is dropped. |
 | `duplicate-relation` | warning | Two relations without `id` get the same generated id. | The later one is dropped. Give them explicit ids. |
 | `self-relation` | warning | `source === target`. | Kept in the data, never drawn. |
+| `bad-label` | warning | A node label, layer, group, grouping or relation name is neither a string nor a language → string record. | The item is kept; the id is shown instead (for a relation, its `type`). |
 
 `bad-weight` and `duplicate-relation` each cover two cases; the `message` says which. Messages exist in English and Simplified Chinese; the `code` does not change with the locale.
 

@@ -21,7 +21,7 @@ new Strata(host, { locale: 'zh-CN' }) // 'en'（缺省）| 'zh-CN' | 任何登�
 
 给程序读的东西不随它变：问题码、错误码、关系的类型、kgdiff 的谓词。程序里按 `code` 判断，不要按 `message`。
 
-之后用 `strata.setLocale(locale)` 换。会发 `locale` 事件，React 面板跟着重画，之后的问题、报错用新语言，看变化插件按新语言重新比一遍（它有自己的 `locale` 时除外）。已经返回过的问题不会改。
+之后用 `strata.setLocale(locale)` 换。会发 `locale` 事件，React 面板跟着重画，之后的问题、报错用新语言，看变化插件按新语言重新比一遍（它有自己的 `locale` 时除外）。按语言给的节点名、层名、组名、关系名（[`LocalizedText`](data.zh-CN.md#多种语言的名字)）也跟着换，不重新布局：一份数据就能给几种语言用。已经返回过的问题不会改。
 
 ### 覆盖个别文案：`messages`
 

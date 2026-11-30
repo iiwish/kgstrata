@@ -252,6 +252,39 @@ describe('语言', () => {
     expect(s.text('ui.layers')).toBe('层')
   })
 
+  it('setLocale：按语言给的名字重新挑（悬停、层、盘面），布局不重算；只有字符串的数据不重建', () => {
+    const d = small(2)
+    d.layers[0].name = { en: 'Ontology', 'zh-CN': '本体' }
+    d.nodes.find((n) => n.id === 'c:order')!.label = { en: 'Order', 'zh-CN': '订单' }
+    d.groupings![0].groups[0].name = { en: 'Sales', 'zh-CN': '销售' }
+    let layouts = 0
+    const s = new Strata(host, { layout: () => (layouts++, null) })
+    s.setData(d)
+    primeLooks(s)
+    const hovers: { label: string; type: string | null; layerName: string; groupName: string | null }[] = []
+    s.on('hover', (h) => h && hovers.push(h))
+    const layers: string[][] = []
+    s.on('layers', (ls) => layers.push(ls.map((l) => l.name)))
+    picked = indexOfNode(s, 'c:order')
+    canvasOf(s).fire('pointermove')
+    expect(hovers[0]).toMatchObject({ label: 'Order', type: 'entity', layerName: 'Ontology', groupName: 'Sales' })
+    calls.length = 0
+    s.setLocale('zh-CN')
+    expect(layouts).toBe(1)
+    expect(layers).toEqual([['本体', '物理表']])
+    const base = calls.find((c) => c.name === 'setBase')!.args[0] as { plates: { plates: { name: string }[]; groups: { name: string }[] } }
+    expect(base.plates.plates.map((p) => p.name)).toEqual(['本体', '物理表'])
+    expect(base.plates.groups[0].name).toBe('销售')
+    canvasOf(s).fire('pointermove')
+    expect(hovers[1]).toMatchObject({ label: '订单', type: 'entity', layerName: '本体', groupName: '销售' })
+    // 只有字符串的数据：换语言不重建
+    const plain = new Strata(host)
+    plain.setData(small(2))
+    calls.length = 0
+    plain.setLocale('zh-CN')
+    expect(calls.filter((c) => c.name === 'setBase')).toEqual([])
+  })
+
   it('登记的语言：缺的键回退；问题描述、悬停的名词跟着它', () => {
     registerLocale('engine-test', { 'issue.duplicate-layer': 'Couche {layer} en double' }, { fallback: 'zh-CN' })
     const s = new Strata(host, { locale: 'engine-test' })

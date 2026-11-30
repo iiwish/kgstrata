@@ -168,15 +168,17 @@ export interface HeroInfo {
 /** A node, as hover and select events carry it. Ids throughout; names for display are separate fields. */
 export interface NodeInfo {
   id: string
-  /** The label as drawn (a diff mode may show a new name). */
+  /** The label as drawn, in the current language (a diff mode may show a new name). */
   label: string
+  /** The node's `type` (entity, table, field…); `null` when the data gives none. */
+  type: string | null
   /** Layer id. */
   layer: string
-  /** Layer name. */
+  /** Layer name, in the current language. */
   layerName: string
   /** Group id, `"grouping/group"`; `null` when the node has no group. */
   group: string | null
-  /** Group name; `null` when the node has no group. */
+  /** Group name, in the current language; `null` when the node has no group. */
   groupName: string | null
   /** Number of folded children (fields of a table); greater than 0 means it can be expanded. */
   folds: number

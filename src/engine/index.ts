@@ -8,7 +8,7 @@ import { Emitter, type StrataEvents, type StrataPlugin } from '../plugin.js'
 import { StrataRenderer } from '../renderer/index.js'
 import { BackgroundLayout, LayoutCancelled } from '../layout/background.js'
 import { layoutStrata } from '../layout/index.js'
-import { isFatal, normalize, project } from '../resolve.js'
+import { hasLocalizedText, isFatal, normalize, project } from '../resolve.js'
 import { createTheme, type DeepPartial, type Theme } from '../theme.js'
 import { Styler } from '../styler.js'
 import type { DataIssue, LabelOptions, Normalized, Resolved, StrataData, StrataLayout } from '../types.js'
@@ -135,14 +135,30 @@ export class Strata {
 
   /**
    * Switches the language; with `messages`, also replaces the text overrides (otherwise they are kept).
-   * Later issue messages, errors, tooltip nouns and React panels follow. Emits `locale`. The diff plugin
-   * re-compares in the new language unless it was given its own. Issues already returned are not rewritten.
+   * Later issue messages, errors, tooltip nouns and React panels follow. Names given per language
+   * (`LocalizedText`: node labels, layer, group and relation names) are resolved again and redrawn;
+   * layout, selection, hidden layers, expanded nodes and camera do not change (plugins get
+   * `onChange('model')` and `layers` is emitted when there are such names). Emits `locale`. The diff
+   * plugin re-compares in the new language unless it was given its own. Issues already returned are not rewritten.
    */
   setLocale(locale: Locale, messages?: MessageOverrides) {
-    if (this.core.disposed) return
-    this.core.locale = locale
-    if (messages !== undefined) this.core.messages = { ...messages }
-    emit(this.core, 'locale', locale)
+    const c = this.core
+    if (c.disposed) return
+    c.locale = locale
+    if (messages !== undefined) c.messages = { ...messages }
+    // 按语言给的名字：重新整理一遍（结构一样，布局照用），按现在的展开状态重建模型
+    const renamed = !!this.source && !!c.expansion.baseLayout && hasLocalizedText(this.source)
+    if (renamed) {
+      this.keepSelected(() => {
+        c.expansion.renormalize(normalize(this.source!, normalizeOptions(c)).data)
+        rebuildModel(c)
+        if (c.model && !c.active) this.renderer.setBase(c.model.renderer)
+      })
+      arrange(c)
+      this.plugins.notify('model')
+    }
+    emit(c, 'locale', locale)
+    if (renamed) emit(c, 'layers', this.layers)
   }
 
   /**

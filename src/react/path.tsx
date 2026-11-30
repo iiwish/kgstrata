@@ -4,8 +4,9 @@
 import { useEffect, useState } from 'react'
 import type { Strata } from '../engine/index.js'
 import { DIGITS, type PathApi, type PathProgress } from '../path/index.js'
+import { pickText, type Locale } from '../locale.js'
 import type { StrataData } from '../types.js'
-import { usePlugin, useStrataOr, useText } from './context.js'
+import { useLocale, usePlugin, useStrataOr, useText } from './context.js'
 import type { PanelProps } from './panels.js'
 import { cx, stepStatus } from './store.js'
 
@@ -31,11 +32,13 @@ export interface PathListProps extends PanelProps {
 
 const NO_LIVE: PathProgress = { ids: [], reached: 0 }
 
-/** Looks up node names and layer names in the data; unknown nodes show their id. */
-export function nodeInfoFrom(data: StrataData | null | undefined): (id: string) => { label: string; layer: string } {
+/** Looks up node names and layer names in the data; unknown nodes show their id. Names given per language are picked in `locale` (default `'en'`). */
+export function nodeInfoFrom(data: StrataData | null | undefined, locale?: Locale): (id: string) => { label: string; layer: string } {
   return (id) => {
     const n = data?.nodes.find((x) => x.id === id)
-    return n ? { label: n.label ?? n.id, layer: data!.layers.find((l) => l.id === n.layer)?.name ?? '' } : { label: id, layer: '' }
+    if (!n) return { label: id, layer: '' }
+    const layer = data!.layers.find((l) => l.id === n.layer)
+    return { label: pickText(n.label, locale) ?? n.id, layer: layer ? (pickText(layer.name, locale) ?? layer.id) : '' }
   }
 }
 
@@ -65,7 +68,8 @@ export function PathList(props: PathListProps) {
     if (progress.cleared && !controlled) setOwn(null)
   }, [progress.cleared, controlled])
   const active = controlled ? props.active! : own
-  const info = props.nodeInfo ?? nodeInfoFrom(strata?.data)
+  const locale = useLocale(strata, props.locale)
+  const info = props.nodeInfo ?? nodeInfoFrom(strata?.data, locale)
   const live = progress.v
 
   const choose = (p: PathItem) => {
