@@ -93,6 +93,7 @@ export class Strata {
       stale: false,
     })
     this.renderer.labelLimit = labelLimitOf(c.labels)
+    this.renderer.labelMaxWidth = labelWidthOf(c.labels)
     this.plugins = new PluginHost(c, { select: (id) => this.select(id), followTo: (l, r) => followTo(c, l, r), text: (k, v) => this.text(k, v), data: () => this.source })
     const el = this.renderer.gl.domElement
     this.pointer = new Pointer(el, (x, y, l) => this.renderer.pick(x, y, l), () => c.looks, {
@@ -206,6 +207,7 @@ export class Strata {
     if (c.disposed) return
     c.labels = copyLabels(labels)
     this.renderer.labelLimit = labelLimitOf(c.labels)
+    this.renderer.labelMaxWidth = labelWidthOf(c.labels)
     if (c.model) c.styler = new Styler(c.model, c.labels)
   }
 
@@ -622,6 +624,7 @@ function copyLabels(o: LabelOptions = {}): LabelOptions {
   if (o.types) out.types = { ...o.types }
   if (o.nodes) out.nodes = { ...o.nodes }
   if (o.max !== undefined) out.max = o.max
+  if (o.maxWidth !== undefined) out.maxWidth = o.maxWidth
   return out
 }
 
@@ -631,4 +634,12 @@ const LABEL_LIMIT = 160
 /** 一屏最多几个名字：非负整数，不合法的按缺省 */
 function labelLimitOf(o: LabelOptions): number {
   return typeof o.max === 'number' && Number.isFinite(o.max) && o.max >= 0 ? Math.floor(o.max) : LABEL_LIMIT
+}
+
+/** 名字最宽的缺省（CSS 像素；和渲染器自己的缺省一样） */
+const LABEL_WIDTH = 160
+
+/** 名字最宽多少：非负数，0 = 不截；不合法的按缺省 */
+function labelWidthOf(o: LabelOptions): number {
+  return typeof o.maxWidth === 'number' && o.maxWidth >= 0 && !Number.isNaN(o.maxWidth) ? (Number.isFinite(o.maxWidth) ? o.maxWidth : 0) : LABEL_WIDTH
 }

@@ -431,6 +431,10 @@ export function createDiffLooks(d: StrataDiff): { resolve(view: DiffFrameState, 
       o.step = 0
       o.label = toLabel(v.label, o.label, b.mono)
       o.label2 = toLabel(v.secondaryLabel, o.label2, b.mono)
+      // 指着的、选中的节点：名字出全（新旧名都是）
+      const whole = i === view.hoveredNode || i === view.selectedNode
+      if (o.label) o.label.full = whole
+      if (o.label2) o.label2.full = whole
 
       // ── 抬升：3D 才有的动作
       let lift = 0

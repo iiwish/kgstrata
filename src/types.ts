@@ -132,6 +132,12 @@ export interface LabelOptions {
   nodes?: Record<string, LabelMode>
   /** At most this many names on screen at once. Default `160`. */
   max?: number
+  /**
+   * Widest name in CSS pixels at the focus distance; longer names are cut with an ellipsis (`…`) so one
+   * long table name does not crowd out the names around it. The pointed-at or selected node and the
+   * neighbours it lights up show their full names. Default `160`; `0` never cuts.
+   */
+  maxWidth?: number
 }
 
 /** A shape says what a node is, not what changed (kgdiff's rule: hollow only means absent in this version). */
@@ -384,6 +390,8 @@ export interface LabelLook {
   /** Higher takes its place first (label collision avoidance). */
   priority: number
   mono?: boolean
+  /** Drawn in full, never cut to `LabelOptions.maxWidth` (the pointed-at node and what it lights up). */
+  full?: boolean
 }
 
 export interface NodeLook {

@@ -9,7 +9,7 @@ import type { BaseEdge, BaseNode, EdgeLook, LabelLook, Looks } from '../types.js
 import { CameraRig } from './camera.js'
 import { Edges } from './edges.js'
 import { createFog, placeFog, type Fog } from './fog.js'
-import { Labels, MAX_SHOWN, type LabelItem } from './labels.js'
+import { Labels, MAX_SHOWN, MAX_WIDTH, type LabelItem } from './labels.js'
 import { MARK, Marks } from './marks.js'
 import { Nodes, drawnRadius, shrink } from './nodes.js'
 import { Plates, type PlatesInput } from './plates.js'
@@ -88,6 +88,8 @@ export class StrataRenderer {
   private labels: Labels
   /** 一屏最多显示几个名字（LabelOptions.max，引擎给） */
   labelLimit = MAX_SHOWN
+  /** 名字最宽多少 CSS 像素（LabelOptions.maxWidth），0 = 不截 */
+  labelMaxWidth = MAX_WIDTH
   private base: RendererBase | null = null
   /** 节点世界坐标，每帧更新 */
   world: Float32Array = new Float32Array(0)
@@ -374,10 +376,12 @@ export class StrataRenderer {
       main.z = old.z = az
       const vis = !!l && l.visible
       main.alpha = old.alpha = vis ? l.alpha : 0
-      copyLabel(this.itemLooks[i * 2], vis ? l.label : null, l?.badge ?? null)
-      copyLabel(this.itemLooks[i * 2 + 1], vis ? l.label2 : null, null)
+      copyLabel(this.itemLooks[i * 2], vis ? l.label : null)
+      copyLabel(this.itemLooks[i * 2 + 1], vis ? l.label2 : null)
+      // 徽章接在名字后面，截断时也留着
+      main.tail = vis && l.label && l.badge ? `  ${l.badge}` : ''
     }
-    this.labels.update(this.items, this.rig.camera, this.width, this.height, dt, focusDist, this.labelLimit)
+    this.labels.update(this.items, this.rig.camera, this.width, this.height, dt, focusDist, this.labelLimit, this.labelMaxWidth)
     this.composer.render(dt)
     this.gl.autoClear = false
     this.gl.clearDepth()
@@ -443,12 +447,13 @@ export class StrataRenderer {
   }
 }
 
-function copyLabel(dst: LabelLook, src: LabelLook | null, badge: string | null) {
+function copyLabel(dst: LabelLook, src: LabelLook | null) {
   if (!src) {
     dst.alpha = 0
     return
   }
-  dst.text = badge ? `${src.text}  ${badge}` : src.text
+  dst.text = src.text
+  dst.full = src.full
   dst.color = src.color
   dst.alpha = src.alpha
   dst.size = src.size
