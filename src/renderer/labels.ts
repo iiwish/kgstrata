@@ -88,6 +88,14 @@ const fragment = /* glsl */ `
     #include <colorspace_fragment>
   }`
 
+/**
+ * 标签真正画的字：max 是整个标签（含两边的留白）最宽多少，0 = 不截；full 的不截。
+ * 再窄的上限也照截（至少留一个字加省略号）：减掉留白后不能掉到 0 以下，0 在 truncate 里是“不截”
+ */
+export function labelText(l: Pick<LabelLook, 'text' | 'full'>, tail: string, max: number, width: (s: string) => number): string {
+  return l.full || !(max > 0) ? l.text + tail : truncate(l.text, tail, Math.max(max - PAD * 2, 1e-6), width)
+}
+
 interface Size {
   /** 真正画的字（截过的，含 tail） */
   text: string
@@ -236,7 +244,7 @@ export class Labels {
     g.font = `${l.weight} ${l.size * this.scale}px ${l.mono ? this.theme.mono : this.theme.font}`
     const width = (t: string) => g.measureText(t).width / this.scale
     // max 量的是整个标签（含两边的留白）
-    const text = l.full ? l.text + tail : truncate(l.text, tail, max - PAD * 2, width)
+    const text = labelText(l, tail, max, width)
     const tw = width(text)
     const th = Math.ceil(l.size * 1.35)
     const v = { text, tw, w: Math.ceil(tw + PAD * 2), h: th + PAD * 2 + (stem ? STEM : 0) }

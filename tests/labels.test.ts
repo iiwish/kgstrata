@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { layoutStrata } from '../src/layout'
 import { buildModel, type Model } from '../src/model'
 import { normalize, project } from '../src/resolve'
-import { truncate } from '../src/renderer/labels'
+import { labelText, truncate } from '../src/renderer/labels'
 import { Styler, type StyleState } from '../src/styler'
 import type { LabelOptions, StrataData } from '../src/types'
 
@@ -189,5 +189,15 @@ describe('哪些名字出全', () => {
     const both = fulls(m, { selected: m.index.get('o5')!, hover: m.index.get('o15')! })
     expect(both('o5')).toBe(true)
     expect(both('o15')).toBe(true)
+  })
+})
+
+describe('标签上画的字（含留白）', () => {
+  const width = (t: string) => Array.from(t).length * 7
+  it('再小的正数 maxWidth 也截成一个字加省略号；0 不截；full 不截', () => {
+    for (const max of [1, 3, 6]) expect(labelText({ text: 'orders' }, '', max, width)).toBe('o\u2026')
+    expect(labelText({ text: 'orders' }, '', 0, width)).toBe('orders')
+    expect(labelText({ text: 'orders', full: true }, '', 6, width)).toBe('orders')
+    expect(labelText({ text: 'orders' }, '', 160, width)).toBe('orders')
   })
 })
