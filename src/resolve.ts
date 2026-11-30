@@ -227,6 +227,13 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
     const style = n.type !== undefined && Object.hasOwn(styles, n.type) ? styles[n.type] : undefined
     const node: NormalNode = { id: n.id, layer: li, label: textIn(n.label, locale) ?? n.id }
     if (key !== undefined && groupIds.has(key)) node.group = key
+    // 每个分组里各在哪个组：换着色的分组（colorBy）时用，布局只看 group
+    let all: Record<string, string> | undefined
+    for (const [dim, gid] of Object.entries(n.groups ?? {})) {
+      const k = groupKey(dim, gid)
+      if (typeof gid === 'string' && groupIds.has(k)) (all ??= Object.create(null) as Record<string, string>)[dim] = k
+    }
+    if (all) node.groups = all
     if (n.type !== undefined) node.type = n.type
     if (style?.shape !== undefined) node.shape = style.shape
     if (style?.mono !== undefined) node.mono = style.mono

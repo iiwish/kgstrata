@@ -1083,3 +1083,93 @@ describe('模式交接', async () => {
     expect(seen).toEqual(['exit'])
   })
 })
+
+describe('按另一个分组着色（colorBy）', () => {
+  /** 小图再加一个分组：状态。表按状态分成在用、停用；本体只有一个写了状态 */
+  const twoGroupings = () => {
+    const d = small(2)
+    d.groupings!.push({ id: 'status', groups: [{ id: 'live', name: '在用', color: '#00ff00' }, { id: 'retired', name: '停用', color: '#ff0000' }] })
+    for (const n of d.nodes) if (n.layer === 'table' && !n.parent) n.groups = { ...n.groups, status: n.id === 'tbl:orders' ? 'retired' : 'live' }
+    d.nodes.find((n) => n.id === 'c:order')!.groups!.status = 'live'
+    return d
+  }
+  type Inner = { model: { base: { nodes: { id: string; group: number }[] }; layout: { nodes: Map<string, { x: number; z: number }> }; renderer: { plates: { greyNames?: boolean; territories?: number[] } }; data: { groups: { id: string }[] } }; state: { group: number } }
+  const inner = (s: InstanceType<typeof Strata>) => (s as unknown as { core: Inner }).core
+  const groupOf = (s: InstanceType<typeof Strata>, id: string) => {
+    const m = inner(s).model
+    const g = m.base.nodes.find((n) => n.id === id)!.group
+    return g >= 0 ? m.data.groups[g].id : null
+  }
+
+  it('换着色的分组：颜色、NodeInfo 跟着换，位置、选中不动；getter、事件、视图', () => {
+    const s = new Strata(host)
+    const seen: Record<string, string>[] = []
+    s.on('colorBy', (v) => seen.push(v))
+    s.setData(twoGroupings())
+    expect(s.colorBy).toEqual({ onto: 'domain', table: 'domain' })
+    expect(seen).toEqual([{ onto: 'domain', table: 'domain' }])
+    s.select('tbl:orders')
+    const layout = inner(s).model.layout
+    const before = structuredClone([...layout.nodes].map(([id, p]) => [id, p.x, p.z]))
+    calls.length = 0
+    s.setColorBy({ table: 'status' })
+    expect(s.colorBy).toEqual({ onto: 'domain', table: 'status' })
+    expect(seen.at(-1)).toEqual({ onto: 'domain', table: 'status' })
+    expect(groupOf(s, 'tbl:orders')).toBe('status/retired')
+    expect(groupOf(s, 'tbl:customers')).toBe('status/live')
+    // 别的层照旧
+    expect(groupOf(s, 'c:customer')).toBe('domain/people')
+    // 布局是同一份：没有重新布局
+    expect(inner(s).model.layout).toBe(layout)
+    expect([...inner(s).model.layout.nodes].map(([id, p]) => [id, p.x, p.z])).toEqual(before)
+    expect(calls.filter((c) => c.name === 'setBase')).toHaveLength(1)
+    expect(s.selected).toBe('tbl:orders')
+    expect(s.view.colorBy).toEqual({ onto: 'domain', table: 'status' })
+    // 一样的再给一次：不重建、不发事件
+    calls.length = 0
+    const n = seen.length
+    s.setColorBy({ table: 'status', onto: 'domain' })
+    expect(calls.filter((c) => c.name === 'setBase')).toHaveLength(0)
+    expect(seen).toHaveLength(n)
+  })
+
+  it('基准层换了分组：疆域照布局，领域名变灰；节点在那个分组里没有组就是无组的颜色', () => {
+    const s = new Strata(host, { anchor: 'onto', colorBy: { onto: 'status' } })
+    s.setData(twoGroupings())
+    const plates = inner(s).model.renderer.plates
+    expect(plates.greyNames).toBe(true)
+    expect(plates.territories!.map((g) => inner(s).model.data.groups[g].id).sort()).toEqual(['domain/people', 'domain/sales'])
+    expect(groupOf(s, 'c:order')).toBe('status/live')
+    expect(groupOf(s, 'c:customer')).toBe(null)
+    s.setColorBy({})
+    expect(inner(s).model.renderer.plates.greyNames).toBe(false)
+    expect(groupOf(s, 'c:customer')).toBe('domain/people')
+  })
+
+  it('不认得的层、分组忽略；setData 之后还在；setView 恢复', () => {
+    const s = new Strata(host, { colorBy: { table: 'nope', ghost: 'status' } })
+    s.setData(twoGroupings())
+    expect(s.colorBy).toEqual({ onto: 'domain', table: 'domain' })
+    s.setColorBy({ table: 'status' })
+    s.setData(twoGroupings())
+    expect(s.colorBy.table).toBe('status')
+    s.setView({ colorBy: { table: 'domain' } })
+    expect(s.colorBy.table).toBe('domain')
+    expect(groupOf(s, 'tbl:orders')).toBe('domain/sales')
+  })
+
+  it('highlightGroup 的裸 id 先找着色的分组', () => {
+    const d = twoGroupings()
+    // 两个分组里都有叫 live 的组
+    d.groupings![0].groups.push({ id: 'live', name: '直播' })
+    const s = new Strata(host)
+    s.setData(d)
+    s.highlightGroup('live')
+    expect(s.group).toBe('domain/live')
+    s.setColorBy({ table: 'status' })
+    s.highlightGroup('live')
+    expect(s.group).toBe('status/live')
+    s.highlightGroup('domain/live')
+    expect(s.group).toBe('domain/live')
+  })
+})

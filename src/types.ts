@@ -173,8 +173,10 @@ export interface ResolvedNode {
   id: string
   /** The label in the language it was normalized in (`ResolveOptions.locale`). */
   label: string
-  /** Its group in its layer's grouping (`ResolvedGroup.id`). */
+  /** Its group in its layer's grouping (`ResolvedGroup.id`). Layout divides the anchor plate by it. */
   group?: string
+  /** Its group in every grouping it belongs to (grouping id → `ResolvedGroup.id`); unknown groups left out. Absent when it has none. Colouring by another grouping (`StrataOptions.colorBy`) reads it. */
+  groups?: Record<string, string>
   type?: string
   shape?: NodeShape
   mono?: boolean

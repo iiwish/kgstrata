@@ -55,6 +55,8 @@ export interface Core {
   theme: Theme
   /** 哪些名字出（StrataOptions.labels / setLabels），拷过的 */
   labels: LabelOptions
+  /** 按哪个分组着色：层的 id → 分组 id（StrataOptions.colorBy / setColorBy），拷过的。没写的层按自己的分组 */
+  colorBy: Record<string, string>
   /** 全景落后于展开状态：展开、收起被插件接手了（模式在画），全景没重建。交还时补上 */
   stale: boolean
 }

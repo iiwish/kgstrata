@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Strata, StrataOptions } from 'kgstrata'
+import { pickText, type Strata, type StrataOptions } from 'kgstrata'
 import { auditPlugin, type AuditApi } from 'kgstrata/audit'
 import { diffPlugin, type DiffApi, type StrataDiff } from 'kgstrata/diff'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
@@ -129,6 +129,17 @@ export function App() {
     engine.setInset({ right: !wide ? 0 : mode === 'panorama' ? (STRESS ? 0 : 200) : 350 })
   }, [engine, mode])
 
+  // 图例：数据里不止一个分组时（网上商城的表还按「系统」分），可以换着色的分组。只换颜色，位置不动（setColorBy）
+  const [coloring, setColoring] = useState(data.groupings?.[0]?.id ?? '')
+  const colorBy = (g: string) => {
+    if (!engine) return
+    setColoring(g)
+    // 节点在这个分组里有组的层按它着色，别的层照旧
+    const layers = new Set(data.nodes.filter((n) => n.groups?.[g] !== undefined).map((n) => n.layer))
+    engine.setColorBy(Object.fromEntries([...layers].map((l) => [l, g])))
+  }
+  const legend = data.groupings?.find((g) => g.id === coloring)
+
   // 每层右边的数是层列表自己数的顶层节点数（LayerInfo.count，表里收着的字段不算）；看变化时，隐藏的层里有几处变化标在徽标上
   const badges = useMemo(() => (mode === 'diff' && diff ? changesByLayer(diff) : undefined), [mode, diff])
 
@@ -185,11 +196,20 @@ export function App() {
 
         {mode === 'panorama' && !STRESS && (
           <aside className="side kgs-panel legend">
+            {(data.groupings?.length ?? 0) > 1 && (
+              <div className="kgs-seg" role="group" aria-label={ZH ? '着色' : 'Colour by'}>
+                {data.groupings!.map((g) => (
+                  <button key={g.id} type="button" aria-pressed={g.id === coloring} onClick={() => colorBy(g.id)}>
+                    {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
+                  </button>
+                ))}
+              </div>
+            )}
             <ul>
-              {GROUPS.map((g) => (
-                <li key={g.id} onMouseEnter={() => engine?.highlightGroup(g.id)} onMouseLeave={() => engine?.highlightGroup(null)}>
+              {(legend?.groups ?? GROUPS).map((g) => (
+                <li key={g.id} onMouseEnter={() => engine?.highlightGroup(`${coloring}/${g.id}`)} onMouseLeave={() => engine?.highlightGroup(null)}>
                   <i style={{ background: g.color, boxShadow: `0 0 10px ${g.color}` }} />
-                  {g.name}
+                  {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
                 </li>
               ))}
             </ul>

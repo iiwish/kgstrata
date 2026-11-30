@@ -46,6 +46,10 @@ export interface PlatesInput {
   groups: { color: string; name: string; angle: number }[]
   /** 基准层的下标：领域名写在它的盘上 */
   anchor: number
+  /** 写领域名的组（groups 的下标，布局的疆域）。不给就按基准层上节点的组 */
+  territories?: number[]
+  /** 领域名用中性的灰（基准层按别的分组着色时：疆域和颜色说的不是一回事） */
+  greyNames?: boolean
 }
 
 interface Plate {
@@ -324,11 +328,12 @@ export class Plates {
     const names: Plate['names'] = []
     if (p.index === input.anchor) {
       input.groups.forEach((g, gi) => {
-        if (!p.nodes.some((n) => n.group === gi)) return
+        if (!(input.territories ? input.territories.includes(gi) : p.nodes.some((n) => n.group === gi))) return
+        const color = input.greyNames ? this.theme.plate.caption : g.color
         const t = textTexture(g.name, { font: this.theme.font, px: 72, weight: 400, spacing: 26 })
         this.textures.push(t.texture)
         const hh = 1.55 * sp
-        const mat = new MeshBasicMaterial({ map: t.texture, color: g.color, transparent: true, opacity: 0.3, depthWrite: false, blending: AdditiveBlending, side: DoubleSide })
+        const mat = new MeshBasicMaterial({ map: t.texture, color, transparent: true, opacity: 0.3, depthWrite: false, blending: AdditiveBlending, side: DoubleSide })
         const plane = new Mesh(new PlaneGeometry(hh * t.aspect, hh), mat)
         plane.rotation.x = -Math.PI / 2
         const yaw = new Object3D()
@@ -336,7 +341,7 @@ export class Plates {
         yaw.position.set(Math.cos(g.angle) * rr, 0.02, Math.sin(g.angle) * rr)
         yaw.add(plane)
         root.add(yaw)
-        names.push({ yaw, mat, group: gi, color: new Color(g.color).lerp(new Color('#ffffff'), 0.2) })
+        names.push({ yaw, mat, group: gi, color: new Color(color).lerp(new Color('#ffffff'), 0.2) })
       })
     }
     return { index: p.index, root, dots, dotMat, ground: 1, wash: wash?.mesh ?? null, washMat: wash?.mat ?? null, engraving, engraveMat, names }

@@ -88,6 +88,13 @@ export interface StrataOptions {
    * limit per screen (see `LabelOptions`). Default: `auto` everywhere. Change it later with `setLabels`.
    */
   labels?: LabelOptions
+  /**
+   * Colour a layer by another grouping than the one it is laid out by (layer id → grouping id). Positions
+   * and the anchor plate's territories stay those of `LayerSpec.grouping`; node, line and plate colours,
+   * group emphasis and `NodeInfo.group` follow the colour grouping. Layers not listed, and unknown layer
+   * or grouping ids, use their own grouping. Change it later with `setColorBy`.
+   */
+  colorBy?: Record<string, string>
   /** Node `type` → how it is drawn (shape, monospace label, child noun). Merged over `DEFAULT_NODE_STYLES`. */
   nodeStyles?: Record<string, NodeStyle>
   /**
@@ -118,6 +125,8 @@ export interface StrataView {
   expanded: string[]
   /** Selected node id. */
   selected: string | null
+  /** The grouping each layer is coloured by (layer id → grouping id), as `strata.colorBy` gives it. */
+  colorBy: Record<string, string>
   /** Emphasized group, `"grouping/group"`. */
   group: string | null
   /** Focused layer id. Only with a single layer; with several layers the hero says which layer you look at, and this is `null`. */
@@ -176,7 +185,7 @@ export interface NodeInfo {
   layer: string
   /** Layer name, in the current language. */
   layerName: string
-  /** Group id, `"grouping/group"`; `null` when the node has no group. */
+  /** Group id, `"grouping/group"`, in the grouping its layer is coloured by (`strata.colorBy`); `null` when the node has no group there. */
   group: string | null
   /** Group name, in the current language; `null` when the node has no group. */
   groupName: string | null

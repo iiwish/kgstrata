@@ -116,7 +116,7 @@ interface GroupingSpec { id: string; name?: LocalizedText; groups: GroupSpec[] }
 interface GroupSpec { id: string; name: LocalizedText; color?: string /* #rrggbb */ }
 ```
 
-- Each layer uses one grouping (`layer.grouping`, default: the first). A node's colour comes from its group in that grouping; nodes without a group get a neutral colour.
+- Each layer uses one grouping (`layer.grouping`, default: the first). A node's colour comes from its group in that grouping; nodes without a group get a neutral colour. A node can belong to groups of several groupings (`groups: { domain: 'sales', system: 'erp' }`); `StrataOptions.colorBy` / `setColorBy` colour a layer by another one without moving anything (see [api.md](api.md#colouring-by-another-grouping)).
 - The anchor layer is divided into sectors, one per group of its grouping. Nodes of the same group sit together, so a colour covers an area instead of being scattered.
 - Group ids only need to be unique inside their grouping. Internally a group is `"<grouping>/<group>"`; `highlightGroup()` and `strata.group` accept and return that full form (a bare group id also works in `highlightGroup` when it is unambiguous).
 - Groups without `color` take colours from `theme.palette` in order.

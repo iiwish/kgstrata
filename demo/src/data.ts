@@ -166,6 +166,17 @@ const FIELDS: [string, [string, string[]][]][] = [
 ]
 const FIELD_TABLES = new Set(FIELDS.map(([t]) => t))
 
+// 表的第二个分组：在哪个系统里（业务库、数仓）。和领域交叉着：同一个领域的表散在几个系统里。
+// 演示「按系统着色」：位置（领域的扇区）不动，只换颜色（StrataOptions.colorBy / setColorBy）
+const SYSTEMS: { id: string; name: Text; color: string; tables: string[] }[] = [
+  { id: 'trade', name: ['交易库', 'Trading DB'], color: '#a590ff', tables: ['orders', 'order_items', 'carts', 'payments', 'refunds', 'returns'] },
+  { id: 'user', name: ['用户中心', 'User service'], color: '#58c6ff', tables: ['customers', 'customer_addresses', 'wishlists', 'reviews', 'support_tickets', 'coupons'] },
+  { id: 'item', name: ['商品中心', 'Catalog service'], color: '#46d8a8', tables: ['products', 'product_skus', 'sellers'] },
+  { id: 'supply', name: ['供应链', 'Supply chain'], color: '#ee9772', tables: ['shipments', 'warehouses', 'inventory', 'suppliers', 'purchase_orders'] },
+  { id: 'dw', name: ['数仓', 'Warehouse'], color: '#8a93a8', tables: ['dim_region', 'dim_date', 'order_tag_rel', 'ods_order_raw', 'tmp_order_dedup'] },
+]
+const SYSTEM_OF = new Map(SYSTEMS.flatMap((s) => s.tables.map((t) => [t, s.id] as const)))
+
 // ─── 全景 ────────────────────────────────────────────────────────────────────
 
 const cId = (name: string) => `c:${name}`
@@ -182,7 +193,8 @@ function buildPanorama(lang: DemoLang): StrataData {
     ...TABLES.map(([name, ents]): NodeSpec => {
       // 表跟着分量最大的那个本体的领域；没人认领的表没有领域
       const main = [...ents].sort((a, b) => b[1] - a[1])[0]
-      return { id: tblId(name), layer: 'table', label: name, type: 'table', groups: dom(main ? CONCEPT_GROUP.get(main[0]) : undefined) }
+      const sys = SYSTEM_OF.get(name)
+      return { id: tblId(name), layer: 'table', label: name, type: 'table', groups: { ...dom(main ? CONCEPT_GROUP.get(main[0]) : undefined), ...(sys ? { system: sys } : {}) } }
     }),
     // 字段：收在表里
     ...FIELDS.flatMap(([table, byEnt]) =>
@@ -203,7 +215,10 @@ function buildPanorama(lang: DemoLang): StrataData {
     version: 2,
     title: say(TITLE, lang),
     layers: [layerSpec('onto', lang), layerSpec('table', lang)],
-    groupings: [{ id: 'domain', name: lang === 'zh' ? '领域' : 'Domain', groups: groups(lang) }],
+    groupings: [
+      { id: 'domain', name: lang === 'zh' ? '领域' : 'Domain', groups: groups(lang) },
+      { id: 'system', name: lang === 'zh' ? '系统' : 'System', groups: SYSTEMS.map((s) => ({ id: s.id, name: say(s.name, lang), color: s.color })) },
+    ],
     nodes,
     relations,
   }

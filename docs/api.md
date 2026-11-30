@@ -18,7 +18,7 @@ Creates the WebGL canvas inside `host` and starts the animation loop. Nothing is
 
 Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be created. In that case nothing has been attached to the page; the original error is on `cause`.
 
-`options` is read once. `locale`, `messages`, `theme` and `labels` have setters (`setLocale`, `setTheme`, `setLabels`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `layoutWorker`, `secondaryScale`), dispose the instance and create a new one.
+`options` is read once. `locale`, `messages`, `theme`, `labels` and `colorBy` have setters (`setLocale`, `setTheme`, `setLabels`, `setColorBy`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `layoutWorker`, `secondaryScale`), dispose the instance and create a new one.
 
 ## `StrataOptions`
 
@@ -33,6 +33,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `layoutWorker` | `boolean \| number` | `false` | Opt in to laying out large graphs in a Web Worker. `true`: from 300 top-level nodes (all layers together); a number: your own threshold (`0` = always); `false`: always on the main thread, as in 0.3. With it on, `setData` returns before large data is drawn. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `hidden` | `string[]` | `[]` | Layer ids hidden at start. |
 | `expanded` | `string[]` | `[]` | Node ids expanded at start (their children are drawn). |
+| `colorBy` | `Record<string, string>` | each layer's own grouping | Colour a layer by another grouping than the one it is laid out by (layer id → grouping id); positions stay. `setColorBy` changes it later. See [Colouring by another grouping](#colouring-by-another-grouping). |
 | `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, a limit per screen and the widest name. `setLabels` changes it later. See [Labels](#labels). |
 | `nodeStyles` | `Record<string, NodeStyle>` | built-ins | Node `type` → `{ shape?, mono?, childNoun? }`. Merged over `DEFAULT_NODE_STYLES`. See [data.md](data.md#nodes-nodespec). |
 | `locale` | `Locale` (`string`) | `'en'` | Language of issue messages, error messages, panel and plugin text. Built in: `'en'`, `'zh-CN'`; others need `registerLocale` first. Codes do not change. `setLocale` changes it later. |
@@ -79,6 +80,24 @@ strata.setLabels({ mode: 'always', max: 300 })
 strata.setLabels({ maxWidth: 240 })     // allow longer names
 ```
 
+### Colouring by another grouping
+
+A layer's grouping (`LayerSpec.grouping`) does two things: it colours the nodes, and on the anchor layer it divides the plate into sectors that the layout fills. Switching "colour by domain" to "colour by status" by changing the data would lay everything out again, and the picture the reader has learnt is gone. `colorBy` changes only the colour:
+
+```ts
+new Strata(host, { colorBy: { table: 'system' } })   // tables coloured by system, still placed by domain
+strata.setColorBy({ table: 'status' })                // recolour; nothing moves
+strata.setColorBy({})                                 // back to each layer's own grouping
+strata.colorBy                                        // { onto: 'domain', table: 'status' }
+```
+
+- **Moves nothing.** Positions, territories, selection, hidden layers, expanded nodes and the camera stay. The layout is not recomputed.
+- **Follows the colour grouping:** node colours, line ends, halos, the plate's dot grid and wash, group emphasis (`highlightGroup`, pointing at a node), `NodeInfo.group` / `groupName` in hover and select events, and the path plugin's colours. A node with no group in that grouping gets the neutral colour.
+- **Territories stay where the layout put them.** The group names written on the anchor plate mark the sectors of its layout grouping. While the anchor layer is coloured by another grouping they turn grey: they say *where*, the colour says *what*. The wash under the nodes follows the colour grouping, so it shows where each colour gathers inside the sectors.
+- Layers not listed, and unknown layer or grouping ids, use their own grouping. The map is kept across `setData`. `strata.colorBy` lists every layer that has a grouping, with the grouping its colours come from; it is also in `StrataView` and the `colorBy` event, so a legend can follow it.
+- Group colours do not depend on `colorBy`: every group of every grouping takes its colour (its own `color`, otherwise the next palette colour in data order) when the data is loaded.
+- Plugin modes keep their own colours (comparing and auditing grey most of the map); the audit draws the colours of the layout grouping.
+
 ## Properties
 
 | Member | Type | Meaning |
@@ -87,6 +106,7 @@ strata.setLabels({ maxWidth: 240 })     // allow longer names
 | `messages` | `Partial<Record<MessageKey, string>>` (getter) | The per-instance text overrides. |
 | `theme` | `Theme` (getter) | The resolved theme (`createTheme(options.theme)`, or the last `setTheme`). |
 | `labels` | `LabelOptions` (getter) | The label rules (`options.labels`, or the last `setLabels`). A copy. |
+| `colorBy` | `Record<string, string>` (getter) | The grouping each layer is coloured by (layer id → grouping id), for every layer that has one; empty before `setData`. A new object each time. |
 | `reducedMotion` | `boolean` (readonly) | `prefers-reduced-motion: reduce` at creation. The idle rotation is off and path replay jumps to the end. |
 | `data` | `StrataData \| null` (getter) | The data drawn now, as passed to `setData`. While a background layout runs it is still the previous data. |
 | `layoutInfo` | `LayoutInfo \| null` (getter) | Where the last `setData`'s layout stands (the `layout` event carries the same); `null` before any data. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
@@ -149,7 +169,8 @@ interface HeroInfo {
 | `select(id: string \| null)` | `void` | Selects a node by id (`null` clears; an unknown id clears too). A folded child selects its drawn ancestor. Takes the same path as a click: emits `select` with `source: 'api'`, and with `follow` on the node's layer becomes the hero (the camera reframes only if the user has not moved it). |
 | `expand(id: string, on = true)` | `void` | Expands (or with `false` collapses) one node. |
 | `setExpanded(ids: Iterable<string>)` | `void` | Sets the full set of expanded nodes; everything else collapses. Top-level positions do not change. Emits `expanded` and `hover(null)`. |
-| `highlightGroup(id: string \| null)` | `void` | Emphasizes one group: `"grouping/group"`, or a bare group id. `null` clears. |
+| `highlightGroup(id: string \| null)` | `void` | Emphasizes one group: `"grouping/group"`, or a bare group id (looked up first in groupings chosen with `colorBy`, then in the groupings layers are coloured by, then in any). `null` clears. |
+| `setColorBy(colorBy: Record<string, string>)` | `void` | Colours layers by another grouping (layer id → grouping id) without laying out again; replaces the previous map, `{}` returns every layer to its own grouping. Unknown ids are ignored. Plugins get `onChange('model')`; emits `colorBy` when the result changed. See [Colouring by another grouping](#colouring-by-another-grouping). |
 
 ### Camera
 
@@ -193,6 +214,7 @@ interface StrataView {
   follow: boolean
   hidden: string[]               // hidden layer ids
   expanded: string[]             // expanded node ids
+  colorBy: Record<string, string> // layer id → grouping its colours come from (strata.colorBy)
   selected: string | null        // selected node id
   group: string | null           // emphasized group, "grouping/group"
   focus: string | null           // focused layer (single-layer case only)
@@ -213,7 +235,7 @@ strata.setView(JSON.parse(localStorage.getItem('view')!))
 strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 ```
 
-`setView` applies fields in this order: `follow`, `spread`, `expanded`, `hidden`, `heroMix`, `focus`, `group`, plugin slots, `selected`, `camera`. If `camera` is missing and the user has not moved the camera, it reframes the overview.
+`setView` applies fields in this order: `follow`, `spread`, `expanded`, `colorBy`, `hidden`, `heroMix`, `focus`, `group`, plugin slots, `selected`, `camera`. If `camera` is missing and the user has not moved the camera, it reframes the overview.
 
 Restoring `selected` emits `select` with `source: 'api'`, but does **not** follow the hero or move the camera: it restores state, it is not the user asking about a node.
 
@@ -237,6 +259,7 @@ Subscribe with `strata.on(name, cb)`; the callback receives the value in the sec
 | `locale` | `Locale` | `setLocale()` was called. |
 | `theme` | `Theme` | `setTheme()` was called; the new full theme. |
 | `layout` | `LayoutInfo` | `setData`'s layout started in a Web Worker (`pending: true`), or the new data is drawn (`pending: false`; sync layouts emit only this one, before `setData` returns). |
+| `colorBy` | `Record<string, string>` | The grouping a layer is coloured by changed (`setColorBy`, `setView`); after `setData`. The new `strata.colorBy`. |
 
 ```ts
 interface NodeInfo {
@@ -245,7 +268,7 @@ interface NodeInfo {
   type: string | null        // the node's type (entity, table, field…); null when the data gives none
   layer: string              // layer id
   layerName: string          // layer name, in the current language
-  group: string | null       // group id, "grouping/group"
+  group: string | null       // group id, "grouping/group", in the grouping its layer is coloured by
   groupName: string | null   // group name, in the current language
   folds: number              // number of folded children; > 0 means it can be expanded
   childNoun: string | null   // what those children are called (NodeStyle.childNoun, in the current language)

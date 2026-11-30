@@ -74,7 +74,7 @@ export interface ModeHandle {
 
 /**
  * What changed in the core, as `onChange` reports it: `data` new data; `model` the normal view's model
- * was rebuilt (expand, collapse, theme); `hidden` hidden layers changed; `mode` a mode took over; `theme`
+ * was rebuilt (expand, collapse, theme, colour grouping); `hidden` hidden layers changed; `mode` a mode took over; `theme`
  * the theme changed (`setTheme`: rebuild your own models and colours from `ctx.theme`).
  */
 export type StrataChange = 'data' | 'model' | 'hidden' | 'mode' | 'theme'
@@ -129,6 +129,8 @@ export interface StrataEvents {
   theme: Theme
   /** `setData`'s layout started in a Web Worker (`pending: true`) or the new data is drawn (`pending: false`). See `LayoutInfo`. */
   layout: LayoutInfo
+  /** The grouping a layer is coloured by changed (`setColorBy`, new data); the new `strata.colorBy`. */
+  colorBy: Record<string, string>
 }
 
 /**

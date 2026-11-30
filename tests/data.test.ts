@@ -98,11 +98,12 @@ describe('全景数据', () => {
     expect(fields.filter((f) => !mapped.has(f.id)).map((f) => f.label).sort()).toEqual(['created_at', 'etl_time', 'etl_time', 'src_channel', 'updated_at'])
   })
 
-  it('分组：一个维度“领域”，颜色只是覆盖', () => {
-    expect(PANORAMA.groupings).toHaveLength(1)
-    expect(PANORAMA.groupings![0].id).toBe('domain')
+  it('分组：“领域”是布局用的，表另有“系统”（演示按别的分组着色）；颜色只是覆盖', () => {
+    expect(PANORAMA.groupings!.map((g) => g.id)).toEqual(['domain', 'system'])
     const { resolved } = resolve(PANORAMA)
-    expect(resolved.groups.map((g) => g.id)).toEqual(GROUPS.map((g) => `domain/${g.id}`))
+    expect(resolved.groups.filter((g) => g.grouping === 'domain').map((g) => g.id)).toEqual(GROUPS.map((g) => `domain/${g.id}`))
+    // 每张表都在一个系统里，本体不在
+    for (const n of PANORAMA.nodes) expect(n.groups?.system !== undefined, n.id).toBe(n.type === 'table')
     expect(resolved.groups.every((g) => /^#[0-9a-f]{6}$/i.test(g.color))).toBe(true)
   })
 })
