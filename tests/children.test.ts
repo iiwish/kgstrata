@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Expansion } from '../src/engine/expansion'
 import { layoutStrata } from '../src/layout'
 import { buildModel } from '../src/model'
+import { labelText } from '../src/renderer/labels'
 import { foldBeyondLimit, normalize, project } from '../src/resolve'
 import { Styler, type StyleState } from '../src/styler'
 import type { StrataData } from '../src/types'
@@ -98,5 +99,58 @@ describe('两版一起定收哪些（看变化）', () => {
     const b = drawn(project(before, ['wide']))
     const a = drawn(project(after, ['wide']))
     expect([...a].some((id) => !b.has(id))).toBe(true)
+  })
+})
+
+describe('子节点的颜色：缺省和 colorBy 是同一条规则', () => {
+  // 本体 c 在 dom/a；表 wide 在 dom/b，另有 db 分组 db/x。f0 映射到 c，f2 是外键（连到 other），f3 什么都没连
+  function coloured(): StrataData {
+    const d = data(4)
+    d.groupings = [
+      { id: 'dom', groups: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] },
+      { id: 'db', groups: [{ id: 'x', name: 'X' }] },
+    ]
+    d.layers[0].grouping = 'dom'
+    d.layers[1].grouping = 'dom'
+    d.nodes.find((n) => n.id === 'c')!.groups = { dom: 'a', db: 'x' }
+    d.nodes.find((n) => n.id === 'wide')!.groups = { dom: 'b', db: 'x' }
+    d.relations = d.relations.filter((r) => r.target !== 'wide.f1')
+    d.relations.push({ source: 'wide.f2', target: 'other', type: 'fk' })
+    return d
+  }
+  const groups = (colorBy: Record<string, string> = {}) => {
+    const r = project(normalize(coloured()).data, ['wide'])
+    const m = buildModel(r, layoutStrata(r), undefined, colorBy)
+    const g = (id: string) => {
+      const i = m.base.nodes[m.index.get(id)!].group
+      return i >= 0 ? r.groups[i].id : null
+    }
+    return { mapped: g('wide.f0'), key: g('wide.f2'), rest: g('wide.f3'), concept: g('c'), table: g('wide') }
+  }
+
+  it('缺省：映射出去的跟着本体，外键跟着表，其余灰', () => {
+    const c = groups()
+    expect(c.mapped).toBe(c.concept)
+    expect(c.key).toBe(c.table)
+    expect(c.rest).toBeNull()
+    expect(c.concept).not.toBe(c.table)
+  })
+
+  it('colorBy 换了表层的分组：同一条规则，颜色跟着各自现在画的颜色', () => {
+    const c = groups({ wide: 'db', table: 'db' })
+    expect(c.table).toBe('db/x')
+    expect(c.mapped).toBe(c.concept)
+    expect(c.key).toBe('db/x')
+    expect(c.rest).toBeNull()
+    const both = groups({ table: 'db', onto: 'db' })
+    expect(both.mapped).toBe('db/x')
+  })
+})
+
+describe('+N 在截断以后还在', () => {
+  it('名字截断时 +N 留在末尾', () => {
+    const text = labelText({ text: 'ods_order_raw_with_a_very_long_name', full: false }, '  +110', 60, (s) => s.length * 7)
+    expect(text.endsWith('  +110')).toBe(true)
+    expect(text.length).toBeLessThan('ods_order_raw_with_a_very_long_name  +110'.length)
   })
 })
