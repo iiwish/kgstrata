@@ -36,7 +36,7 @@ npm install kgstrata
 | `scaleAt(d, secondaryScale?)`、`levelAt(d)` | 离主角 `d` 层远的层的缩放和亮度。 |
 | `bridgesOf(layerOf, cross, hidden)` | 穿过隐藏层的连接。 |
 | `auditMappings(data, opts?)` | 上层的每条关系能不能经下层的连接走通，下层的每条连接上层有没有交代，哪些节点没有映射。见[审计映射](#审计映射)。 |
-| `DARK`、`createTheme`、`backdropOf`、`MESSAGES`、`message`、`localeOf`、`DEFAULT_LOCALE`、`StrataError` | 主题和语言的数据。`pickText(value, locale)` 按 `normalize` 的办法挑 `LocalizedText`。 |
+| `DARK`、`createTheme`、`backdropOf`、`MESSAGES`、`message`、`localeOf`、`DEFAULT_LOCALE`、`StrataError` | 主题和语言的数据。`pickText(value, locale)` 按 `normalize` 的办法挑 `LocalizedText`；`isLocalizedText(value)` 看它能不能用。 |
 | 契约的类型 | 输入（`StrataData`、`LayerSpec`、`NodeSpec`、`RelationSpec`、`GroupingSpec`、`GroupSpec`、`NodeStyle`、`NodeShape`、`LocalizedText`、`Attrs`、`AttrValue`、`DataIssue`），和上面这些函数收、交的东西（`Normalized`、`NormalNode`、`NormalRelation`、`Resolved`、`ResolvedLayer`、`ResolvedNode`、`ResolvedEdge`、`ResolvedLink`、`ResolvedGroup`、`StrataLayout`、`StrataLayoutJSON`、`LayoutOptions`、`PlacedNode`、`MappingBlock`、`BlockType`、`LinkClass`、`GroupTerritory`，审计的 `AuditOptions`、`MappingAudit`、`RelationAudit`、`JoinAudit`、`JoinPath`）。每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）只在 `kgstrata/internals`。 |
 
 ## 在 CI 里校验

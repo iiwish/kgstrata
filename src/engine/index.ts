@@ -137,8 +137,10 @@ export class Strata {
    * Switches the language; with `messages`, also replaces the text overrides (otherwise they are kept).
    * Later issue messages, errors, tooltip nouns and React panels follow. Names given per language
    * (`LocalizedText`: node labels, layer, group and relation names) are resolved again and redrawn;
-   * layout, selection, hidden layers, expanded nodes and camera do not change (plugins get
-   * `onChange('model')` and `layers` is emitted when there are such names). Emits `locale`. The diff
+   * layout, selection, hidden layers, expanded nodes and camera do not change. When there are such
+   * names, plugins get `onChange('model')`, and after `locale` the core emits `layers`, then `hover` and
+   * `select` (source `'api'`) again for the hovered and selected node with the new names (not while a
+   * mode draws: the next pointer move updates the hover). Emits `locale`. The diff
    * plugin re-compares in the new language unless it was given its own. Issues already returned are not rewritten.
    */
   setLocale(locale: Locale, messages?: MessageOverrides) {
@@ -158,7 +160,12 @@ export class Strata {
       this.plugins.notify('model')
     }
     emit(c, 'locale', locale)
-    if (renamed) emit(c, 'layers', this.layers)
+    if (!renamed) return
+    emit(c, 'layers', this.layers)
+    // 指着的、选中的节点：名字换了，按新语言再发一次（面板里存着的 NodeInfo 跟着换）。模式接管时由模式自己重画，指针一动再发
+    if (c.active || !c.model) return
+    if (c.state.hover >= 0) emit(c, 'hover', { ...nodeInfo(c, c.state.hover, false), pointer: { x: this.pointer.x, y: this.pointer.y } })
+    if (c.state.selected >= 0) emit(c, 'select', { node: nodeInfo(c, c.state.selected, false), source: 'api', pointer: null })
   }
 
   /**

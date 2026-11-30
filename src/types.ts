@@ -18,7 +18,8 @@ export type Attrs = { readonly [key: string]: AttrValue }
 
 /**
  * Text shown to people: one string, or one per language (`{ en: 'Company', fr: 'Société' }`). A record
- * is looked up along the instance language's fallback chain (`fallbackChain`), else its first entry.
+ * is looked up by the instance language itself (registered or not), then its base language (`fr` for
+ * `fr-CA`), then along its fallback chain (`fallbackChain`), else its first entry (see `pickText`).
  * Names are resolved when the data is normalized; `setLocale` re-resolves them without a new layout.
  */
 export type LocalizedText = string | Readonly<Partial<Record<Locale, string>>>

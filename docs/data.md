@@ -66,7 +66,7 @@ There is no limit on the number of layers. Two is the core case (ontology over t
 |---|---|---|
 | `id` | `string` | Unique across **all** layers. |
 | `layer` | `string` | Layer id. |
-| `label` | `LocalizedText` | Display name: a string or per language (`{ en: 'Order', 'zh-CN': '订单' }`). Missing or invalid: the id. |
+| `label` | `LocalizedText` | Display name: a string or per language (`{ en: 'Order', 'zh-CN': '订单' }`). Missing: the id, silently. Invalid: the id, with a `bad-label` warning. |
 | `type` | `string?` | What it is: `'relation'`, `'table'`, `'field'`, your own types. Picks the shape through `nodeStyles`. |
 | `parent` | `string?` | Id of the node that contains this one, in the same layer. See [Containment](#containment-and-roll-up). |
 | `groups` | `Record<string, string>?` | Grouping id → group id. A node can belong to a group in several dimensions. |
@@ -85,7 +85,7 @@ Built-in styles for `type` (`DEFAULT_NODE_STYLES`):
 | `document` | `page` | no | — |
 | anything else | `bead` (round) | no | — |
 
-Add or override styles with the `nodeStyles` option. Shapes are `'bead' | 'octa' | 'tablet' | 'prism' | 'page'`. `childNoun` names what a node of that type contains, for the tooltip ("22 fields · double-click to expand"): a word, or a record by language looked up along the fallback chain. Without it the tooltip says "22 inside · double-click to expand".
+Add or override styles with the `nodeStyles` option. Shapes are `'bead' | 'octa' | 'tablet' | 'prism' | 'page'`. `childNoun` names what a node of that type contains, for the tooltip ("22 fields · double-click to expand"): a word, or a record by language picked like any [`LocalizedText`](#names-in-several-languages). Without it the tooltip says "22 inside · double-click to expand".
 
 ```ts
 new Strata(host, {
@@ -132,11 +132,11 @@ type LocalizedText = string | { [locale: string]: string }
 { id: 'tbl:company', layer: 'table', label: 'company' } // the same in every language
 ```
 
-- A record is looked up along the instance language's fallback chain (`fallbackChain(locale)`: a registered language, its fallback, …, then `'en'`), else its first entry. So `{ 'zh-CN': '顾客' }` shows `顾客` in English too, rather than the id.
+- A record is looked up by the instance language itself, registered or not (`setLocale('fr')` finds `fr`), then its base language (`fr` for `fr-CA`), then along the language's fallback chain (`fallbackChain(locale)`: a registered language, its fallback, …, then `'en'`), else its first entry. So `{ 'zh-CN': '顾客' }` shows `顾客` in English too, rather than the id. `pickText(value, locale)` does exactly this.
 - Names are picked when the data is normalized (`normalize(data, { locale })`), so everything after that (`Resolved`, `NodeInfo.label`, `LayerInfo.name`, the layout provider, plugins) sees plain strings. `setLocale` picks them again and redraws labels, plate captions and panels; the layout, selection, expanded nodes and camera stay as they are. Data with only strings is not touched by `setLocale`.
 - `strata.data` returns the input as given, records included. To show a name from it yourself, use `pickText(value, strata.locale)`.
 - Comparing versions (`kgstrata/diff`) compares the names picked in the current language: a string and a record with the same text in that language are equal, and switching languages is never a rename. A change only in another language's text shows once that language is picked.
-- A name that is neither a string nor a record of strings (a number, `null`, an empty record, a record with a non-string value) is reported as `bad-label` and replaced by the id (by `type` for a relation).
+- A missing name (no `label` on a field, no `name` on a group) is not an issue: the id is shown (for a relation, its `type`), as before. A name that is given but is neither a string nor a record of strings (a number, `null`, an empty record, a record with any non-string value) is reported as `bad-label` and replaced the same way. The React panels use the same rule, so they never show a name the canvas does not.
 
 ## Containment and roll-up
 
@@ -210,7 +210,7 @@ interface DataIssue {
 | `duplicate-relation` | error | Two relations with the same explicit `id`. | The later one is dropped. |
 | `duplicate-relation` | warning | Two relations without `id` get the same generated id. | The later one is dropped. Give them explicit ids. |
 | `self-relation` | warning | `source === target`. | Kept in the data, never drawn. |
-| `bad-label` | warning | A node label, layer, group, grouping or relation name is neither a string nor a language → string record. | The item is kept; the id is shown instead (for a relation, its `type`). |
+| `bad-label` | warning | A node label, layer, group, grouping or relation name is given but is neither a string nor a language → string record. A missing name is not reported. | The item is kept; the id is shown instead (for a relation, its `type`). |
 
 `bad-weight` and `duplicate-relation` each cover two cases; the `message` says which. Messages exist in English and Simplified Chinese; the `code` does not change with the locale.
 

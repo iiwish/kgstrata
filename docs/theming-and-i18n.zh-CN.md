@@ -136,4 +136,4 @@ React 面板用 CSS 变量。`<StrataCanvas>` 把能从主题推出来的那些�
 
 ## 不带渲染时
 
-`DARK`、`createTheme`、`backdropOf`、`DeepPartial`、`Theme`、`Locale`、`BuiltinLocale`、`MessageKey`、`Messages`、`MessageOverrides`、`MESSAGES`、`DEFAULT_LOCALE`、`localeOf`、`hasLocale`、`registerLocale`、`fallbackChain`、`builtinLocaleOf`、`messagesOf`、`pickText`、`message`、`StrataError` 都从 `kgstrata/headless` 导出（`kgstrata` 也转出了）。它们是纯数据和函数，不引入 three.js。
+`DARK`、`createTheme`、`backdropOf`、`DeepPartial`、`Theme`、`Locale`、`BuiltinLocale`、`MessageKey`、`Messages`、`MessageOverrides`、`MESSAGES`、`DEFAULT_LOCALE`、`localeOf`、`hasLocale`、`registerLocale`、`fallbackChain`、`builtinLocaleOf`、`messagesOf`、`pickText`、`isLocalizedText`、`message`、`StrataError` 都从 `kgstrata/headless` 导出（`kgstrata` 也转出了）。它们是纯数据和函数，不引入 three.js。
