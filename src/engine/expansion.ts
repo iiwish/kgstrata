@@ -78,7 +78,7 @@ export class Expansion {
 export function rebuildModel(c: Core) {
   const g = c.expansion.graph()
   if (!g) return
-  c.model = buildModel(g.data, g.layout, c.theme)
+  c.model = buildModel(g.data, g.layout, c.theme, c.colorBy)
   c.styler = new Styler(c.model, c.labels)
   c.stale = false
 }

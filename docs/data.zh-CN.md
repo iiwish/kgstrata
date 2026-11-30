@@ -116,7 +116,7 @@ interface GroupingSpec { id: string; name?: LocalizedText; groups: GroupSpec[] }
 interface GroupSpec { id: string; name: LocalizedText; color?: string /* #rrggbb */ }
 ```
 
-- 每层用一个维度（`layer.grouping`，缺省第一个）。节点的颜色来自它在这个维度里的组；没有组的节点是中性色。
+- 每层用一个维度（`layer.grouping`，缺省第一个）。节点的颜色来自它在这个维度里的组；没有组的节点是中性色。一个节点可以同时在几个维度里有组（`groups: { domain: 'sales', system: 'erp' }`）；`StrataOptions.colorBy` / `setColorBy` 让一层按另一个维度着色，什么都不动（见 [api.zh-CN.md](api.zh-CN.md#按另一个维度着色)）。
 - 基准层按它那个维度的组分成扇区，同组的节点挨在一起，颜色成片而不是碎点。
 - 组的 id 只要在本维度里不重复。内部的组 id 是 `"维度/组"`：`highlightGroup()` 和 `strata.group` 用这个全称（`highlightGroup` 也认只写组 id，不重名时）。
 - 没写 `color` 的组按顺序从 `theme.palette` 取色。

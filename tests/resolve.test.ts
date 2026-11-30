@@ -319,3 +319,27 @@ describe('契约版本不对：整份数据用不了', () => {
     expect(resolve(bad).resolved.layers).toEqual([])
   })
 })
+
+describe('节点在每个分组里的组', () => {
+  it('groups 收下认得的组（全键），不认得的丢掉；group 仍然只是这层的分组', () => {
+    const { data } = normalize({
+      version: 2,
+      layers: [{ id: 'l', name: 'L', grouping: 'status' }],
+      groupings: [
+        { id: 'domain', groups: [{ id: 'a', name: 'A' }] },
+        { id: 'status', groups: [{ id: 'live', name: 'Live' }] },
+      ],
+      nodes: [
+        { id: 'x', layer: 'l', label: 'x', groups: { domain: 'a', status: 'live', nope: 'z' } },
+        { id: 'y', layer: 'l', label: 'y', groups: { domain: 'missing' } },
+        { id: 'z', layer: 'l', label: 'z' },
+      ],
+      relations: [],
+    })
+    const [x, y, z] = data.nodes
+    expect(x.group).toBe('status/live')
+    expect({ ...x.groups }).toEqual({ domain: 'domain/a', status: 'status/live' })
+    expect(y.groups).toBeUndefined()
+    expect(z.groups).toBeUndefined()
+  })
+})

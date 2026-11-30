@@ -158,6 +158,7 @@ describe('视图恢复的顺序', () => {
       setFollow: (on) => calls.push(`follow ${on}`),
       setSpread: (s) => calls.push(`spread ${s}`),
       setExpanded: (x) => calls.push(`expanded ${x}`),
+      setColorBy: (m) => calls.push(`color ${Object.values(m)}`),
       setLayerVisible: (id, v) => calls.push(`${v ? 'show' : 'hide'} ${id}`),
       setHeroMix: (m) => calls.push(`hero ${Object.keys(m)}`),
       arrange: () => calls.push('arrange'),
@@ -176,6 +177,7 @@ describe('视图恢复的顺序', () => {
     follow: true,
     hidden: ['onto', 'metric'],
     expanded: ['x'],
+    colorBy: { table: 'status' },
     selected: 'n',
     group: 'g',
     focus: 'onto',
@@ -186,7 +188,7 @@ describe('视图恢复的顺序', () => {
   it('全给：先显示再隐藏，插件的段在选中之前，镜头最后', () => {
     const { calls, t } = recorder()
     applyView(full, t)
-    expect(calls).toEqual(['follow true', 'spread 2', 'expanded x', 'show table', 'hide onto', 'hide metric', 'hero table', 'group g', 'slots', 'selected n', 'camera', 'done'])
+    expect(calls).toEqual(['follow true', 'spread 2', 'expanded x', 'color status', 'show table', 'hide onto', 'hide metric', 'hero table', 'group g', 'slots', 'selected n', 'camera', 'done'])
   })
 
   it('只给一部分：没给主次也重排，没给镜头就重新取景；聚焦只在一张图时', () => {

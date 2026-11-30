@@ -18,7 +18,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 
 拿不到 WebGL 上下文时抛 `StrataError`，`code: 'webgl-unavailable'`。这时页面上什么都没挂，原来的错误在 `cause` 上。
 
-`options` 只读一次。`locale`、`messages`、`theme`、`labels` 有 setter（`setLocale`、`setTheme`、`setLabels`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`layoutWorker`、`secondaryScale`）要改，就销毁实例重建一个。
+`options` 只读一次。`locale`、`messages`、`theme`、`labels`、`colorBy` 有 setter（`setLocale`、`setTheme`、`setLabels`、`setColorBy`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`layoutWorker`、`secondaryScale`）要改，就销毁实例重建一个。
 
 ## `StrataOptions`
 
@@ -33,6 +33,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `layoutWorker` | `boolean \| number` | `false` | 打开后大图的布局放到 Web Worker 里算。`true`：顶层节点（各层加起来）300 个起；数字：自己定门槛（`0` 是总在 worker 里）；`false`：总在主线程，和 0.3 一样。打开后，大图的 `setData` 在画上之前就返回。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `hidden` | `string[]` | `[]` | 一开始就隐藏的层。 |
 | `expanded` | `string[]` | `[]` | 一开始就展开的节点（子节点画出来）。 |
+| `colorBy` | `Record<string, string>` | 每层自己的维度 | 让一层按另一个维度着色（层的 id → 维度的 id），位置不动。之后用 `setColorBy` 换。见[按另一个维度着色](#按另一个维度着色)。 |
 | `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，一屏的上限，和名字最宽多少。之后用 `setLabels` 换。见[名字](#名字)。 |
 | `nodeStyles` | `Record<string, NodeStyle>` | 内置的几种 | 节点的 `type` → `{ shape?, mono?, childNoun? }`，盖在 `DEFAULT_NODE_STYLES` 上。见 [data.zh-CN.md](data.zh-CN.md#节点nodespec)。 |
 | `locale` | `Locale`（`string`） | `'en'` | 问题描述、报错、面板和插件文字的语言。内置 `'en'`、`'zh-CN'`，别的先 `registerLocale`。code 不变。之后用 `setLocale` 换。 |
@@ -79,6 +80,24 @@ strata.setLabels({ mode: 'always', max: 300 })
 strata.setLabels({ maxWidth: 240 })     // 名字可以长一些
 ```
 
+### 按另一个维度着色
+
+一层的维度（`LayerSpec.grouping`）管两件事：给节点上色，在基准层上还把盘面分成扇区、布局按扇区摆。想从「按领域着色」换成「按状态着色」，改数据就得整个重新布局，读者刚记住的那张图就没了。`colorBy` 只换颜色：
+
+```ts
+new Strata(host, { colorBy: { table: 'system' } })   // 表按系统着色，摆放仍按领域
+strata.setColorBy({ table: 'status' })                // 换颜色，什么都不动
+strata.setColorBy({})                                 // 回到每层自己的维度
+strata.colorBy                                        // { onto: 'domain', table: 'status' }
+```
+
+- **什么都不动。** 位置、疆域、选中、隐藏的层、展开的节点、镜头都照旧，不重新布局。
+- **跟着着色维度走的：** 节点的颜色、线两端的颜色、光晕、盘面的点阵和底色、组的强调（`highlightGroup`、指着一个节点时），悬停、选中事件里的 `NodeInfo.group` / `groupName`，路径插件的颜色。在这个维度里没有组的节点用中性色。
+- **疆域留在布局给的地方。** 基准层盘面上写的组名标的是布局那个维度的扇区。基准层按别的维度着色时它们退成灰色：组名说的是「在哪」，颜色说的是「是什么」。节点下面的底色跟着色维度走，看得出每种颜色在扇区里聚在哪儿。
+- 没列出的层、不认得的层或维度，按这层自己的维度。这张表 `setData` 之后还在。`strata.colorBy` 列出每个有维度的层、它的颜色来自哪个维度；`StrataView` 和 `colorBy` 事件里也有它，图例可以跟着它变。
+- 组的颜色和 `colorBy` 无关：数据载入时每个维度的每个组都定好了颜色（自己的 `color`，没有就按数据里的顺序从色板取下一个）。
+- 插件的模式用自己的颜色（看变化、审计把大部分图退成灰）；审计画的是布局那个维度的颜色。
+
 ## 属性
 
 | 成员 | 类型 | 含义 |
@@ -87,6 +106,7 @@ strata.setLabels({ maxWidth: 240 })     // 名字可以长一些
 | `messages` | `Partial<Record<MessageKey, string>>`（getter） | 按实例覆盖的文案。 |
 | `theme` | `Theme`（getter） | 合并后的主题（`createTheme(options.theme)`，或者最后一次 `setTheme` 的）。 |
 | `labels` | `LabelOptions`（getter） | 名字的规则（`options.labels`，或者最后一次 `setLabels` 的）。给的是拷贝。 |
+| `colorBy` | `Record<string, string>`（getter） | 每层按哪个维度着色（层的 id → 维度的 id），有维度的层都列出来；`setData` 之前是空的。每次给一个新对象。 |
 | `reducedMotion` | `boolean`（只读） | 创建时系统是否开着“减少动态效果”。开着时不自转，路径回放直接显示全程。 |
 | `data` | `StrataData \| null`（getter） | 现在画着的那份数据，交给 `setData` 时的原样。后台布局还在算时仍是上一份。 |
 | `layoutInfo` | `LayoutInfo \| null`（getter） | 最近一次 `setData` 的布局到哪一步了（`layout` 事件带的就是它）；还没给过数据是 `null`。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
@@ -149,7 +169,8 @@ interface HeroInfo {
 | `select(id: string \| null)` | `void` | 按 id 选中节点（`null` 清掉，不认得的 id 也是清掉）。收起的子节点选中它画出来的祖先。和点一下走同一条路：发 `select` 事件（`source: 'api'`），开着 `follow` 时主角换到它那一层（用户没动过镜头才重新取景）。 |
 | `expand(id: string, on = true)` | `void` | 展开一个节点（`false` 收起）。 |
 | `setExpanded(ids: Iterable<string>)` | `void` | 设定展开的节点全集，别的都收起。顶层节点的位置不变。发 `expanded` 和 `hover(null)`。 |
-| `highlightGroup(id: string \| null)` | `void` | 强调一个组：写 `"维度/组"`，或者只写组 id。`null` 清掉。 |
+| `highlightGroup(id: string \| null)` | `void` | 强调一个组：写 `"维度/组"`，或者只写组 id（先在 `colorBy` 换上来的维度里找，再在各层着色的维度里找，最后哪个都行）。`null` 清掉。 |
+| `setColorBy(colorBy: Record<string, string>)` | `void` | 让层按另一个维度着色（层的 id → 维度的 id），不重新布局；替换上一次给的表，`{}` 回到每层自己的维度。不认得的 id 忽略。插件收到 `onChange('model')`；结果变了时发 `colorBy`。见[按另一个维度着色](#按另一个维度着色)。 |
 
 ### 镜头
 
@@ -193,6 +214,7 @@ interface StrataView {
   follow: boolean
   hidden: string[]               // 隐藏的层
   expanded: string[]             // 展开的节点
+  colorBy: Record<string, string> // 层的 id → 颜色来自哪个维度（strata.colorBy）
   selected: string | null        // 选中的节点
   group: string | null           // 强调的组，"维度/组"
   focus: string | null           // 聚焦的层（只在一层的情况下）
@@ -213,7 +235,7 @@ strata.setView(JSON.parse(localStorage.getItem('view')!))
 strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 ```
 
-`setView` 按这个顺序应用：`follow`、`spread`、`expanded`、`hidden`、`heroMix`、`focus`、`group`、插件的那几项、`selected`、`camera`。没给 `camera`、而用户也没动过镜头时，重新取总览。
+`setView` 按这个顺序应用：`follow`、`spread`、`expanded`、`colorBy`、`hidden`、`heroMix`、`focus`、`group`、插件的那几项、`selected`、`camera`。没给 `camera`、而用户也没动过镜头时，重新取总览。
 
 恢复 `selected` 照样发 `select`（`source: 'api'`），但**不**跟随、不动镜头：这是恢复状态，不是用户在问某个节点。
 
@@ -237,6 +259,7 @@ strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 | `locale` | `Locale` | 调了 `setLocale()`。 |
 | `theme` | `Theme` | 调了 `setTheme()`；带的是新的完整主题。 |
 | `layout` | `LayoutInfo` | `setData` 的布局开始在 Web Worker 里算（`pending: true`），或者新数据画上了（`pending: false`；同步算的只发这一次，在 `setData` 返回之前）。 |
+| `colorBy` | `Record<string, string>` | 某层着色的维度变了（`setColorBy`、`setView`）；`setData` 之后也发。带的是新的 `strata.colorBy`。 |
 
 ```ts
 interface NodeInfo {
@@ -245,7 +268,7 @@ interface NodeInfo {
   type: string | null        // 节点的 type（entity、table、field……）；数据里没写是 null
   layer: string              // 层的 id
   layerName: string          // 层的名字，按现在的语言
-  group: string | null       // 组的 id，“维度/组”
+  group: string | null       // 组的 id，“维度/组”，在这层着色的那个维度里
   groupName: string | null   // 组的名字，按现在的语言
   folds: number              // 收着几个子节点；大于 0 就能展开
   childNoun: string | null   // 子节点叫什么（NodeStyle.childNoun，按现在的语言挑好）

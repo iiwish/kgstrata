@@ -43,20 +43,42 @@ export interface Model {
   renderer: RendererBase
   /** 这张图用的主题：样式、路径、节点的本色都按它 */
   theme: Theme
+  /** 每层按哪个分组着色（下标对层；没有分组的层是 undefined）。BaseNode.group 是这个分组里的组 */
+  coloring: (string | undefined)[]
 }
 
-export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = DARK): Model {
+/**
+ * 每层按哪个分组着色：colorBy 里给了、而且这份数据里有这个分组的，用它；否则用这层自己的分组（布局的那个）。
+ * 没有分组的层是 undefined
+ */
+export function colorGroupings(data: Resolved, colorBy: Readonly<Record<string, string>> = {}): (string | undefined)[] {
+  const known = new Set(data.groups.map((g) => g.grouping))
+  return data.layers.map((l) => {
+    const want = Object.hasOwn(colorBy, l.id) ? colorBy[l.id] : undefined
+    return typeof want === 'string' && known.has(want) ? want : l.grouping
+  })
+}
+
+/** colorBy：层的 id → 按哪个分组着色（StrataOptions.colorBy）。只换颜色，布局（领域的扇区）照旧 */
+export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = DARK, colorBy: Readonly<Record<string, string>> = {}): Model {
   const nodes: BaseNode[] = []
   const specs: ResolvedNode[] = []
   const index = new Map<string, number>()
+  const groupAt = new Map(data.groups.map((g, i) => [g.id, i]))
+  const coloring = colorGroupings(data, colorBy)
   data.layers.forEach((layer, li) => {
     // 名次只在顶层节点里排：展开几张表不该让别的节点掉档
     const count = layer.nodes.filter((n) => n.parent === undefined).length
+    const by = coloring[li]
+    const same = by === layer.grouping
     for (const n of layer.nodes) {
       const p = layout.nodes.get(n.id)
       if (!p) continue
+      // 按布局的分组着色时用布局给的组（注入的布局可能自己定了组）；换了分组时按节点在那个分组里的组
+      const key = by !== undefined && n.groups && Object.hasOwn(n.groups, by) ? n.groups[by] : undefined
+      const group = same ? p.group : key !== undefined ? (groupAt.get(key) ?? -1) : -1
       index.set(n.id, nodes.length)
-      nodes.push({ id: n.id, layer: li, shape: n.shape ?? DEFAULT_SHAPE, r: p.r, group: p.group, mono: !!n.mono, mag: magnitudeOf(p, count) })
+      nodes.push({ id: n.id, layer: li, shape: n.shape ?? DEFAULT_SHAPE, r: p.r, group, mono: !!n.mono, mag: magnitudeOf(p, count) })
       specs.push(n)
     }
   })
@@ -99,6 +121,9 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     plates: {
       anchor,
       groups: data.groups.map((g, gi) => ({ color: g.color, name: g.name, angle: layout.groups[gi]?.angle ?? 0 })),
+      // 疆域（领域名写在哪）按布局的分组；基准层换了着色的分组时，领域名退成灰的：它说的是“在哪”，不再是“什么颜色”
+      territories: [...new Set(data.layers[anchor]?.nodes.map((n) => layout.nodes.get(n.id)?.group ?? -1).filter((g) => g >= 0))],
+      greyNames: data.layers[anchor] !== undefined && coloring[anchor] !== data.layers[anchor].grouping,
       plates: data.layers.map((layer, li) => {
         const members = nodes.filter((n) => n.layer === li)
         return {
@@ -118,7 +143,7 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     },
   }
   const blocksOf = nodes.map((n) => layout.nodes.get(n.id)?.blocks ?? [])
-  return { data, layout, base: { nodes, edges }, specs, index, adj, incident, edgeAt, edgeTag, edgeId, edgeClass, groupColors, blocksOf, renderer, theme }
+  return { data, layout, base: { nodes, edges }, specs, index, adj, incident, edgeAt, edgeTag, edgeId, edgeClass, groupColors, blocksOf, renderer, theme, coloring }
 }
 
 /** 节点的本色：饱和的领域色，只往白里兑一点。没有领域的用中性的浅蓝灰 */

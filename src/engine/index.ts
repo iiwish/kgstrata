@@ -10,6 +10,7 @@ import { BackgroundLayout, LayoutCancelled } from '../layout/background.js'
 import { layoutStrata } from '../layout/index.js'
 import { hasLocalizedText, isFatal, normalize, project } from '../resolve.js'
 import { createTheme, type DeepPartial, type Theme } from '../theme.js'
+import { colorGroupings } from '../model.js'
 import { Styler } from '../styler.js'
 import type { DataIssue, LabelOptions, Normalized, Resolved, StrataData, StrataLayout } from '../types.js'
 import { emit, hiddenOf, indexOf, layerIndex, layersOf, type Core } from './core.js'
@@ -22,7 +23,7 @@ import { hoverAt, nodeInfo, Pointer } from './pointer.js'
 import { FrameLoop } from './loop.js'
 import { camera } from './shots.js'
 import type { HeroInfo, Inset, LayerInfo, LayoutInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
-import { applyView, focusOf, groupOf, readView, selectedOf, viewTargetOf, type ViewTarget } from './view.js'
+import { applyView, colorByOf, focusOf, groupOf, readView, selectedOf, viewTargetOf, type ViewTarget } from './view.js'
 
 export type { HeroInfo, HoverInfo, Inset, LayerInfo, LayoutInfo, LayoutProvider, NodeInfo, PointerPosition, SelectInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 
@@ -90,6 +91,7 @@ export class Strata {
       messages: { ...options.messages },
       theme,
       labels: copyLabels(options.labels),
+      colorBy: copyColorBy(options.colorBy),
       stale: false,
     })
     this.renderer.labelLimit = labelLimitOf(c.labels)
@@ -209,6 +211,40 @@ export class Strata {
     this.renderer.labelLimit = labelLimitOf(c.labels)
     this.renderer.labelMaxWidth = labelWidthOf(c.labels)
     if (c.model) c.styler = new Styler(c.model, c.labels)
+  }
+
+  /**
+   * The grouping each layer is coloured by (layer id → grouping id), for every layer that has one:
+   * `StrataOptions.colorBy` / `setColorBy` where given and known, otherwise the layer's own grouping.
+   * Empty before `setData`. A new object each time.
+   */
+  get colorBy(): Record<string, string> {
+    return colorByOf(this.core)
+  }
+
+  /**
+   * Colours layers by another grouping without laying out again (layer id → grouping id; `setColorBy({})`
+   * returns every layer to its own grouping). Replaces the previous call's map, and is kept across
+   * `setData`. Positions, the anchor plate's territories, selection, hidden layers, expanded nodes and the
+   * camera stay; node, line and plate colours and group emphasis follow the new grouping, and the
+   * territory names on the anchor plate turn grey while it is coloured by a grouping other than its own.
+   * Unknown layer or grouping ids are ignored. Plugins get `onChange('model')`; emits `colorBy` when the
+   * result changed.
+   */
+  setColorBy(colorBy: Record<string, string> = {}) {
+    const c = this.core
+    if (c.disposed) return
+    const before = JSON.stringify(this.colorBy)
+    c.colorBy = copyColorBy(colorBy)
+    if (!c.model) return
+    // 每层着色的分组都没变（恢复视图时常见）：不重建
+    const next = colorGroupings(c.model.data, c.colorBy)
+    if (next.every((g, i) => g === c.model!.coloring[i])) return
+    this.keepSelected(() => rebuildModel(c))
+    if (c.model && !c.active) this.renderer.setBase(c.model.renderer)
+    arrange(c)
+    this.plugins.notify('model')
+    if (JSON.stringify(this.colorBy) !== before) emit(c, 'colorBy', this.colorBy)
   }
 
   /** Installs a plugin and returns its API. Two plugins with the same name throw `StrataError('plugin-installed')`. */
@@ -341,6 +377,7 @@ export class Strata {
     emit(c, 'hero', this.hero)
     emit(c, 'layers', this.layers)
     emit(c, 'expanded', this.expanded)
+    emit(c, 'colorBy', this.colorBy)
   }
 
   // 等着的时候调的 setView：新数据画上了，照它恢复
@@ -542,11 +579,21 @@ export class Strata {
     return groupOf(this.core)
   }
 
-  /** Emphasizes one group: `"grouping/group"`, or a bare group id; `null` clears. */
+  /**
+   * Emphasizes one group: `"grouping/group"`, or a bare group id (looked up first in groupings chosen with
+   * `colorBy`, then in the groupings layers are coloured by, then in any); `null` clears.
+   */
   highlightGroup(id: string | null) {
     if (this.core.disposed) return
-    const groups = this.core.model?.data.groups ?? []
-    this.core.state.group = id ? groups.findIndex((g) => g.id === id || g.id.slice(g.id.indexOf('/') + 1) === id) : -1
+    const m = this.core.model
+    const groups = m?.data.groups ?? []
+    const bare = (g: { id: string }) => g.id.slice(g.id.indexOf('/') + 1) === id
+    // 裸 id 在几个分组里都有时：先找换上来着色的分组（colorBy 给的），再找各层着色的分组，最后随便哪个
+    const swapped = new Set(m?.coloring.filter((g, li) => g !== m.data.layers[li].grouping))
+    const shown = new Set(m?.coloring)
+    let i = id ? groups.findIndex((g) => g.id === id) : -1
+    for (const pick of [swapped, shown, null]) if (id && i < 0) i = groups.findIndex((g) => bare(g) && (!pick || pick.has(g.grouping)))
+    this.core.state.group = i
   }
 
   /**
@@ -642,4 +689,11 @@ const LABEL_WIDTH = 160
 /** 名字最宽多少：非负数，0 = 不截；不合法的按缺省 */
 function labelWidthOf(o: LabelOptions): number {
   return typeof o.maxWidth === 'number' && o.maxWidth >= 0 && !Number.isNaN(o.maxWidth) ? (Number.isFinite(o.maxWidth) ? o.maxWidth : 0) : LABEL_WIDTH
+}
+
+/** 拷一份着色的分组：只收字符串值，不和调用方共用对象 */
+function copyColorBy(o: Record<string, string> = {}): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(o ?? {})) if (typeof v === 'string') out[k] = v
+  return out
 }
