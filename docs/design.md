@@ -175,7 +175,7 @@ What to keep:
 | Module | Input → output |
 |---|---|
 | `resolve.ts` | `StrataData` → `Normalized` (nothing dropped) → `Resolved` (folded and rolled up for an expanded set) |
-| `layout.ts` | `Resolved` → `StrataLayout` (positions, blocks, mapping classes; deterministic) |
+| `layout/*` | `Resolved` → `StrataLayout` (positions, blocks, mapping classes; deterministic): `strata.ts` the whole graph, `primary.ts` the anchor layer's force layout, `aligned.ts` the other layers, `ring.ts` the outer ring, `importance.ts`, `children.ts` (`placeChildren`), `union.ts` (`unionData`). `worker.ts` runs `layoutStrata` in a Web Worker; `background.ts` is the engine's side of it |
 | `styler.ts` | data + layout + interaction state + spotlight → `Looks` (rest, hover, focus, emphasis) |
 | `pipeline.ts` | Per-frame pipeline: ① base style → ② overlays → ③ hidden-layer fade |
 | `plugin.ts` | Plugin contract (`StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`), events, view slots |

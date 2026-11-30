@@ -252,7 +252,8 @@ export class Strata {
       return issues
     }
     // 大图：在 worker 里算，前一张图留着；算好了一步换上（不会画出一半）
-    const theme = c.theme
+    // 整理时用的主题和语言：算的时候换了，换上前要按新的重新整理
+    const opts = normalizeOptions(c)
     this.pending = true
     this.lastLayout = { pending: true, worker: true, nodes, ms: 0 }
     emit(c, 'layout', { ...this.lastLayout })
@@ -266,8 +267,10 @@ export class Strata {
       )
       .then((r) => {
         if (!r || job !== this.job || c.disposed) return
-        // 算的时候换了主题：按新色板重新整理一遍（组的颜色变了，结构一样，布局照用）
-        const n = c.theme === theme ? normal : normalize(input, normalizeOptions(c)).data
+        // 算的时候换了主题或语言：按新的重新整理一遍（组的颜色、名字变了，结构一样，布局照用）
+        const now = normalizeOptions(c)
+        const same = now.palette === opts.palette && now.locale === opts.locale && now.nodeStyles === opts.nodeStyles
+        const n = same ? normal : normalize(input, now).data
         this.show(input, n, n === normal ? collapsed : project(n), r.layout)
         this.settle({ pending: false, worker: r.worker, nodes, ms: performance.now() - t0 })
       })

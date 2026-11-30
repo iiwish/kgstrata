@@ -82,7 +82,7 @@ layout.groups     // sector per group of the anchor layer's grouping
 
 ## Precompute the layout, hand it to `Strata`
 
-The layout is deterministic but not free for thousands of nodes. Compute it once (in a Worker, on the server, at build time), store it, and inject it:
+The layout is deterministic but not free for thousands of nodes. `Strata` already computes large layouts in a Web Worker (see [api.md](api.md#large-graphs-layout-in-a-web-worker)), so the page does not freeze; to skip the wait too, compute it once (on the server, at build time), store it, and inject it:
 
 ```ts
 // on the server or at build time

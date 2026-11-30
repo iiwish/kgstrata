@@ -3,7 +3,7 @@ import { small } from './fixtures/small'
 import { stress } from '../demo/src/data'
 import { BackgroundLayout, LayoutCancelled, layoutInput } from '../src/layout/background'
 import { layoutStrata } from '../src/layout'
-import { normalize, project } from '../src/resolve'
+import { normalize, project, resolve } from '../src/resolve'
 import type { LayoutInfo } from '../src/engine'
 import type { StrataData } from '../src/types'
 
@@ -313,6 +313,16 @@ describe('Strata.setData：大图在后台布局', () => {
     await flush()
     const groups = (s as unknown as { core: { model: { data: { groups: { color: string }[] } } } }).core.model.data.groups
     expect(groups.map((g) => g.color)).toContain('#123456')
+    s.dispose()
+  })
+
+  it('文档里缓存布局的写法（resolve + layoutStrata，半径按最大的层算）和引擎自己算的一样', () => {
+    const d = stress(400)
+    const s = new Strata(host, { layoutWorker: false })
+    s.setData(d)
+    const { resolved } = resolve(d)
+    const most = Math.max(...resolved.layers.map((l) => l.nodes.length))
+    expect(layoutStrata(resolved, { radius: 26 * Math.max(1, Math.sqrt(most / 110)) })).toEqual(baseLayoutOf(s))
     s.dispose()
   })
 

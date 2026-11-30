@@ -4,6 +4,28 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Large graphs are laid out in a Web Worker.** From `StrataOptions.layoutWorker` top-level nodes (default 300; `true` always, `false` never) `setData` validates and normalizes on the main thread, returns the issues at once, and computes the layout in a worker; the previous picture stays until the new data is drawn in one step. Measured in the demo (`?stress=`): with 3,000 concepts (3,600 nodes) the main thread was blocked 730–800 ms, now `setData` returns in about 10 ms and drawing the result takes one task of about 60 ms; with 10,000 (12,000 nodes) 7.3 s before, now about 40 ms plus a 285 ms task when the result is drawn. Without `Worker` (tests, server rendering), with an injected layout, or when the worker cannot load (Content Security Policy, a bundler that leaves the file out), the layout runs on the main thread as before, with the same result. See docs/api.md ("Large graphs").
+- **`strata.ready()`, `strata.layoutInfo` and the `layout` event** (`LayoutInfo`: `pending`, `worker`, `nodes`, `ms`): when the data passed to `setData` is drawn, and whether its layout is still running. React: the `onLayout` prop and `useStrataState(strata, 'layout')`.
+- **`NodeSpec.importance`**: the node's importance 0..1 (size, brightness, which names go first), and `ResolvedNode.importance`. New warning `bad-importance` for values outside 0..1.
+- docs/api.md: how to cache a layout with the `layout` option and `layoutToJSON` / `layoutFromJSON` ("Caching a layout").
+
+### Changed
+
+- **Expanded children are ranked by degree among their siblings.** Before, every child (field) had importance 0.2 unless given; now fields with more relations come first when names give way on screen. Children's importance no longer counts towards "hub" in the diff plugin's quiet background.
+- **`strata.data` (and `StrataContext.data`) is the data drawn now.** It is the same as "the object last passed to `setData`" except while a background layout runs, when it is still the previous data.
+
+### Deprecated
+
+- **`NodeSpec.weight`** (node importance) is now `importance`; it shared its name with `RelationSpec.weight`, the strength of a mapping. `weight` is still read (`importance` wins when both are given), and `validate` / `setData` report one `deprecated-weight` warning for all nodes that use it. `ResolvedNode.weight` is set to the same value as `importance`.
+
+### Internal
+
+- `src/layout.ts` is split into `src/layout/` (`strata.ts`, `primary.ts`, `aligned.ts`, `ring.ts`, `importance.ts`, `children.ts`, `union.ts`, plus `worker.ts` and `background.ts`). Public exports and the `kgstrata/headless` entry are unchanged.
+- The library build emits the worker as `dist/layout/worker.js` (self-contained, d3-force bundled in) and references it as `new Worker(new URL('../layout/worker.js', import.meta.url), { type: 'module' })`; `check:pack` checks both. `check:bundlers` now also checks that each bundler loads the worker.
+- The demo page shows the layout's progress and time with `?stress=`; `?worker=0` / `?worker=1` force the main thread / the worker.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

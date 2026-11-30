@@ -70,7 +70,8 @@ const data: StrataData = {
 | `type` | `string?` | 它是什么：`'relation'`、`'table'`、`'field'`，或者你自己的类型。经 `nodeStyles` 决定形状。 |
 | `parent` | `string?` | 包含它的节点（同一层）。见[包含和上卷](#包含和上卷)。 |
 | `groups` | `Record<string, string>?` | 分组维度的 id → 组的 id。一个节点可以在几个维度里各属一组。 |
-| `weight` | `number?` | 重要度 0..1。不写就按同层里的连接数排名。定节点的大小、亮度，以及谁的名字先出（要直接指定哪些名字出，用 `labels` 选项，见 [api.zh-CN.md](api.zh-CN.md#名字)）。超出 0..1 会报问题，布局时夹到 0..1。 |
+| `importance` | `number?` | 重要度 0..1。不写就按同层里的连接数排名（展开出来的子节点在兄弟之间排）。定节点的大小、亮度，以及谁的名字先出（要直接指定哪些名字出，用 `labels` 选项，见 [api.zh-CN.md](api.zh-CN.md#名字)）。超出 0..1 会报问题，布局时夹到 0..1。 |
+| `weight` | `number?` | `importance` 的旧名（0.3 及以前），照样读。两个都写时以 `importance` 为准。`validate` 对所有用它的节点合报一条 `deprecated-weight`。别和关系的 `weight`（映射的分量）弄混。 |
 | `attrs` | `Attrs?` | 任意 JSON。不画出来；`kgstrata/diff` 会比较它。 |
 
 内置的 `type` 样式（`DEFAULT_NODE_STYLES`）：
@@ -180,7 +181,9 @@ interface DataIssue {
 | `duplicate-node` | error | 两个节点 id 相同（跨层也算）。 | 后面的丢掉。 |
 | `unknown-layer` | error | `node.layer` 指向不存在的层。 | 节点丢掉。 |
 | `unknown-group` | warning | `node.groups` 写的组在那个维度里不存在。 | 节点在那个维度里没有组。 |
-| `bad-weight` | warning | 节点的 `weight` 不在 0..1。 | 保留；布局时夹到 0..1。 |
+| `bad-importance` | warning | 节点的 `importance` 不在 0..1。 | 保留；布局时夹到 0..1。 |
+| `bad-weight` | warning | 节点的 `weight`（旧名，没写 `importance` 时）不在 0..1。 | 保留；布局时夹到 0..1。 |
+| `deprecated-weight` | warning | 有节点写的是 `weight`（`importance` 的旧名）。所有这样的节点合报一条；`id` 是第一个，消息里有个数。 | 当 `importance` 读。把字段改名。 |
 | `bad-weight` | warning | 关系的 `weight` 不是有限的正数。 | 按 1 算。 |
 | `unknown-parent` | error | `node.parent` 不存在。 | 节点保留，当作没有 parent。 |
 | `parent-layer` | error | 节点和 parent 不在同一层。 | 节点保留，当作没有 parent。 |

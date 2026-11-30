@@ -98,28 +98,28 @@ import.meta.hot?.dispose(() => strata.dispose())
 
 ## Bundlers
 
-The core entries (`kgstrata`, `/path`, `/headless`, `/react`…) are plain ESM and need no configuration anywhere below. The diff entry pulls in kgdiff, which finds its three `.wasm` files with `new URL('…', import.meta.url)`; that is what differs between bundlers. The table was checked with the packed kgstrata 0.3.0 and kgdiff 0.12.3, each build run in a browser (Vite 6 and 8 also with their dev servers, Next.js with server rendering). In the repository, `pnpm check:bundlers --serve` repeats the builds and the browser run:
+The core entries (`kgstrata`, `/path`, `/headless`, `/react`…) are plain ESM and build everywhere below without configuration. Two things are found with `new URL('…', import.meta.url)`, and that is what differs between bundlers: the layout's Web Worker (`dist/layout/worker.js`, self-contained; large graphs are laid out in it, see [api.md](api.md#large-graphs-layout-in-a-web-worker)) and, in the diff entry, kgdiff's three `.wasm` files. Where a bundler leaves the worker out, nothing breaks: the layout runs on the main thread as in 0.3, and `strata.layoutInfo.worker` is `false`. The table was checked with the packed kgstrata (0.4 in development) and kgdiff 0.12.3, each build run in a browser (Vite 6 and 8 also with their dev servers, Next.js with server rendering). In the repository, `pnpm check:bundlers --serve` repeats the builds and the browser run:
 
-| Bundler | Core | `kgstrata/diff` |
-|---|---|---|
-| Vite 8 | no configuration | no configuration |
-| Vite 6 | no configuration | build: no configuration; dev server: `optimizeDeps.exclude` (below) |
-| webpack 5 | no configuration | no configuration (one harmless warning, below) |
-| Next.js 16 (Turbopack and `--webpack`) | no configuration; server rendering does not crash | no configuration |
-| Rollup | no configuration | add `importMetaAssets()` (below) |
-| esbuild | no configuration | `--loader:.wasm=file` and the `wasm` option (below) |
-| Parcel 2 | needs `packageExports` (below) | needs `packageExports` |
+| Bundler | Core | Layout worker | `kgstrata/diff` |
+|---|---|---|---|
+| Vite 8 | no configuration | no configuration | no configuration |
+| Vite 6 | no configuration | build: no configuration; dev server: `optimizeDeps.exclude` (below) | build: no configuration; dev server: `optimizeDeps.exclude` (below) |
+| webpack 5 | no configuration | no configuration | no configuration (one harmless warning, below) |
+| Next.js 16 (Turbopack and `--webpack`) | no configuration; server rendering does not crash | no configuration | no configuration |
+| Rollup | no configuration | add `importMetaAssets()` (below) | add `importMetaAssets()` (below) |
+| esbuild | no configuration | not loaded: large layouts run on the main thread | `--loader:.wasm=file` and the `wasm` option (below) |
+| Parcel 2 | needs `packageExports` (below) | no configuration | needs `packageExports` |
 
 Safari and Firefox have not been tested.
 
-**Vite 6**, dev server with `kgstrata/diff`:
+**Vite 6**, dev server: its dependency pre-bundling moves the code away from the files it points to. Exclude `kgstrata` for the layout worker, and kgdiff for `kgstrata/diff`:
 
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  optimizeDeps: { exclude: ['@kgdiff/core', '@kgdiff/layout', '@kgdiff/scene', '@kgdiff/compute'] },
+  optimizeDeps: { exclude: ['kgstrata', '@kgdiff/core', '@kgdiff/layout', '@kgdiff/scene', '@kgdiff/compute'] },
 })
 ```
 
@@ -145,7 +145,7 @@ export default {
 }
 ```
 
-**esbuild** does not handle `new URL(…, import.meta.url)` either: by default the page asks for `/wasm/compute.wasm` and gets a 404. Load the `.wasm` files with the `file` loader and hand their URLs to the diff plugin:
+**esbuild** does not handle `new URL(…, import.meta.url)` either. The layout worker is not loaded, so large graphs are laid out on the main thread (the page blocks while it runs, as in 0.3; precompute the layout to avoid it, see [api.md](api.md#caching-a-layout)). For `kgstrata/diff`, by default the page asks for `/wasm/compute.wasm` and gets a 404. Load the `.wasm` files with the `file` loader and hand their URLs to the diff plugin:
 
 ```ts
 // main.ts

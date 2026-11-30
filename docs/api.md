@@ -18,7 +18,7 @@ Creates the WebGL canvas inside `host` and starts the animation loop. Nothing is
 
 Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be created. In that case nothing has been attached to the page; the original error is on `cause`.
 
-`options` is read once. `locale`, `messages`, `theme` and `labels` have setters (`setLocale`, `setTheme`, `setLabels`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `secondaryScale`), dispose the instance and create a new one.
+`options` is read once. `locale`, `messages`, `theme` and `labels` have setters (`setLocale`, `setTheme`, `setLabels`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `layoutWorker`, `secondaryScale`), dispose the instance and create a new one.
 
 ## `StrataOptions`
 
@@ -30,6 +30,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `secondaryScale` | `number` | `0.56` | Size of the layer next to the hero, relative to the hero. Clamped to 0.2..1. Layers further away get smaller (×0.72 per step, at least 0.24). |
 | `anchor` | `string` | layer with the most mappings | Layer id used as the layout anchor: it is laid out by force simulation, the others are aligned to it. Same as `LayoutOptions.anchor` and `StrataLayout.anchor` in [headless.md](headless.md). |
 | `layout` | `LayoutProvider` | — | Inject a precomputed layout. See [Injecting a layout](#injecting-a-layout). |
+| `layoutWorker` | `boolean \| number` | `300` | Where `setData` computes the layout. A number: in a Web Worker from that many top-level nodes (all layers together), on the main thread below. `true` always in a worker, `false` never. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `hidden` | `string[]` | `[]` | Layer ids hidden at start. |
 | `expanded` | `string[]` | `[]` | Node ids expanded at start (their children are drawn). |
 | `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, and a limit per screen. `setLabels` changes it later. See [Labels](#labels). |
@@ -61,7 +62,7 @@ What each mode means at rest (pointing at a node always shows its name and its n
 | `always` | Always. | Always, a little fainter. |
 | `hover` | Only while it or a neighbour is pointed at (also on a focused layer). | Same. |
 
-The most specific rule wins: `nodes`, then `types`, then `layers`, then `mode`. Unknown values count as not given. Importance is `NodeSpec.weight`, or the node's rank by degree in its layer. Names that would overlap on screen still give way to each other, more important first (`always` names go first), and at most `max` are drawn. Expanded children (fields) follow the same rules; under `auto` their names show while their parent is expanded. Plugin modes that draw their own names (comparing, auditing) keep their own rules.
+The most specific rule wins: `nodes`, then `types`, then `layers`, then `mode`. Unknown values count as not given. Importance is `NodeSpec.importance`, or the node's rank by degree in its layer (expanded children: among their siblings). Names that would overlap on screen still give way to each other, more important first (`always` names go first), and at most `max` are drawn. Expanded children (fields) follow the same rules; under `auto` their names show while their parent is expanded. Plugin modes that draw their own names (comparing, auditing) keep their own rules.
 
 ```ts
 new Strata(host, {
@@ -83,7 +84,8 @@ strata.setLabels({ mode: 'always', max: 300 })
 | `theme` | `Theme` (getter) | The resolved theme (`createTheme(options.theme)`, or the last `setTheme`). |
 | `labels` | `LabelOptions` (getter) | The label rules (`options.labels`, or the last `setLabels`). A copy. |
 | `reducedMotion` | `boolean` (readonly) | `prefers-reduced-motion: reduce` at creation. The idle rotation is off and path replay jumps to the end. |
-| `data` | `StrataData \| null` (getter) | The object last passed to `setData`, as given. |
+| `data` | `StrataData \| null` (getter) | The data drawn now, as passed to `setData`. While a background layout runs it is still the previous data. |
+| `layoutInfo` | `LayoutInfo \| null` (getter) | Where the last `setData`'s layout stands (the `layout` event carries the same); `null` before any data. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `mode` | `string \| null` (getter) | Name of the plugin whose mode has taken over the frame (`'diff'` while comparing), or `null`. |
 | `layers` | `LayerInfo[]` (getter) | Each layer, whether it is visible, and its number of top-level nodes. |
 | `hero` | `HeroInfo` (getter) | Current hero, follow flag and weights (the `hero` event carries the same). Not to be confused with the option `hero`, the layer id to start with. |
@@ -116,7 +118,8 @@ interface HeroInfo {
 
 | Method | Returns | Meaning |
 |---|---|---|
-| `setData(data: StrataData)` | `DataIssue[]` | Validates, drops broken items, lays out and draws. Returns the issues (empty when clean). Resets selection, focus and any plugin mode; keeps hidden layers and expanded nodes by id. Emits `hero`, `layers`, `expanded`. If the whole input is unusable (wrong `version`: an `error` without `id`, see `isFatal`), nothing changes: the view and `strata.data` stay as they were and only the issues are returned. An unusable injected layout adds a `layout-incomplete` warning. |
+| `setData(data: StrataData)` | `DataIssue[]` | Validates, drops broken items, lays out and draws. Returns the issues (empty when clean). Resets selection, focus and any plugin mode; keeps hidden layers and expanded nodes by id. Emits `hero`, `layers`, `expanded`. If the whole input is unusable (wrong `version`: an `error` without `id`, see `isFatal`), nothing changes: the view and `strata.data` stay as they were and only the issues are returned. An unusable injected layout adds a `layout-incomplete` warning. Large graphs are laid out in a Web Worker: the issues come back at once, the new data is drawn later (see [Large graphs](#large-graphs-layout-in-a-web-worker)). |
+| `ready()` | `Promise<void>` | Resolves once the data last passed to `setData` is drawn: at once when nothing is pending, else when the background layout is done (a newer `setData` replaces the pending one, and the promise waits for that). Also resolves on `dispose`. Never rejects. |
 
 ### Plugins
 
@@ -229,6 +232,7 @@ Subscribe with `strata.on(name, cb)`; the callback receives the value in the sec
 | `contextrestored` | `null` | The context is back; resources are re-uploaded and the loop resumes. |
 | `locale` | `Locale` | `setLocale()` was called. |
 | `theme` | `Theme` | `setTheme()` was called; the new full theme. |
+| `layout` | `LayoutInfo` | `setData`'s layout started in a Web Worker (`pending: true`), or the new data is drawn (`pending: false`; sync layouts emit only this one, before `setData` returns). |
 
 ```ts
 interface NodeInfo {
@@ -301,8 +305,54 @@ const strata = new Strata(host, { layout: () => cached })
 strata.setData(data)
 ```
 
+### Large graphs: layout in a Web Worker
+
+The layout is the expensive part of `setData`: a few hundred milliseconds from about 300 nodes, seconds for ten thousand. From `layoutWorker` top-level nodes (default 300) `setData` computes it in a Web Worker, so the page keeps responding:
+
+- `setData` validates and normalizes on the main thread and returns the issues at once (`layout-incomplete` included: the injected layout is checked first).
+- The previous picture stays (or nothing, the first time); calls made meanwhile apply to it. When the layout is done the new data is drawn in one step: `hero`, `layers`, `expanded`, then `layout` with `pending: false`, then `ready()` resolves.
+- A newer `setData` replaces a pending one (the worker is stopped). `dispose` stops it too.
+- Without `Worker` (tests, server rendering), with an injected layout, below the threshold, and when the worker cannot load (blocked by a Content Security Policy, a bundler that left the file out) the layout runs on the main thread. The result is the same; `layoutInfo.worker` says which happened.
+
+```ts
+interface LayoutInfo {
+  pending: boolean   // true while a worker computes; false once the new data is drawn
+  worker: boolean    // the layout ran in a Web Worker
+  nodes: number      // top-level nodes laid out, all layers together
+  ms: number         // from setData until drawn; 0 while pending
+}
+
+strata.setData(data)            // returns the issues at once
+await strata.ready()            // the new data is drawn
+strata.select('c:order')
+```
+
+The worker is `dist/layout/worker.js` (d3-force bundled in, no imports), referenced as `new Worker(new URL('../layout/worker.js', import.meta.url), { type: 'module' })`, which Vite, webpack 5, Rollup with `@web/rollup-plugin-import-meta-assets`, Parcel and Next.js pick up without configuration. See [Bundlers](getting-started.md#bundlers). Plugins that lay out a graph themselves (`ctx.layoutOf`, used by the diff plugin for the union of two versions) still do it on the main thread.
+
+### Caching a layout
+
+The layout is deterministic: same data, same positions. To skip it on every load, compute it once where blocking does not matter (a build step, a server), store it as JSON and inject it:
+
+```ts
+// build step (Node)
+import { resolve, layoutStrata, layoutToJSON } from 'kgstrata/headless'
+const { resolved } = resolve(data)
+// the plate radius the engine uses: 26, grown with the largest layer's node count
+const most = Math.max(...resolved.layers.map((l) => l.nodes.length))
+const layout = layoutStrata(resolved, { radius: 26 * Math.max(1, Math.sqrt(most / 110)) })
+writeFileSync('layout.json', JSON.stringify(layoutToJSON(layout)))
+
+// browser
+import { layoutFromJSON } from 'kgstrata/headless'
+const cached = layoutFromJSON(await (await fetch('/layout.json')).json())
+const strata = new Strata(host, { layout: () => cached })
+strata.setData(data) // drawn at once, no layout computed
+```
+
+An injected layout is checked against the data (`checkLayout`). When the data has changed since (a node the cached layout does not place), `setData` returns a `layout-incomplete` warning and computes the layout itself, in the worker for large graphs; regenerate the cache then. Pass `anchor` to `layoutStrata` if you set the `anchor` option.
+
 ## Other exports of `kgstrata`
 
-Besides `Strata` the core entry exports the plugin contract (`Emitter`, `StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`, `ModeHandle`, `FrameInfo`, `PlatePoint`, `StrataChange`, `StrataEvents`, `ViewSlot`, `Spotlight`), the types `HeroInfo`, `HoverInfo`, `NodeInfo`, `SelectInfo`, `SelectSource`, `LayerInfo`, `LayoutProvider`, `ShotName`, `ShotOptions`, `Inset`, `PointerPosition`, `StrataOptions`, `StrataView`, `FitOptions`, `LabelOptions`, `LabelMode`, and everything in [`kgstrata/headless`](headless.md).
+Besides `Strata` the core entry exports the plugin contract (`Emitter`, `StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`, `ModeHandle`, `FrameInfo`, `PlatePoint`, `StrataChange`, `StrataEvents`, `ViewSlot`, `Spotlight`), the types `HeroInfo`, `HoverInfo`, `NodeInfo`, `SelectInfo`, `SelectSource`, `LayerInfo`, `LayoutInfo`, `LayoutProvider`, `ShotName`, `ShotOptions`, `Inset`, `PointerPosition`, `StrataOptions`, `StrataView`, `FitOptions`, `LabelOptions`, `LabelMode`, and everything in [`kgstrata/headless`](headless.md).
 
 It does not export the model, the styler, the renderer or the per-frame render types (`Looks`, `NodeLook`, `EdgeLook`, `BaseNode`, …). Those are in `kgstrata/internals`, for plugins that take over the frame, and are **not covered by semver** (see [plugins.md](plugins.md#kgstratainternals)).

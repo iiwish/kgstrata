@@ -70,7 +70,8 @@ There is no limit on the number of layers. Two is the core case (ontology over t
 | `type` | `string?` | What it is: `'relation'`, `'table'`, `'field'`, your own types. Picks the shape through `nodeStyles`. |
 | `parent` | `string?` | Id of the node that contains this one, in the same layer. See [Containment](#containment-and-roll-up). |
 | `groups` | `Record<string, string>?` | Grouping id → group id. A node can belong to a group in several dimensions. |
-| `weight` | `number?` | Importance, 0..1. Overrides the default, which ranks nodes by degree within their layer. Sets the node's size and brightness, and which names go first (to choose names directly, use the `labels` option, see [api.md](api.md#labels)). Values outside 0..1 are reported and clamped. |
+| `importance` | `number?` | Importance, 0..1. Overrides the default, which ranks nodes by degree within their layer (expanded children: among their siblings). Sets the node's size and brightness, and which names go first (to choose names directly, use the `labels` option, see [api.md](api.md#labels)). Values outside 0..1 are reported and clamped. |
+| `weight` | `number?` | Deprecated name of `importance` (until 0.3), still read. `importance` wins when both are given. `validate` reports one `deprecated-weight` warning for all nodes that use it. Not to be confused with `RelationSpec.weight`, the strength of a mapping. |
 | `attrs` | `Attrs?` | Any JSON value. Not drawn; compared by `kgstrata/diff`. |
 
 Built-in styles for `type` (`DEFAULT_NODE_STYLES`):
@@ -181,7 +182,9 @@ interface DataIssue {
 | `duplicate-node` | error | Two nodes share an id (across all layers). | The later one is dropped. |
 | `unknown-layer` | error | `node.layer` names a layer that does not exist. | The node is dropped. |
 | `unknown-group` | warning | `node.groups` names a group that does not exist in that grouping. | The node has no group in that grouping. |
-| `bad-weight` | warning | Node `weight` outside 0..1. | Kept; clamped to 0..1 by the layout. |
+| `bad-importance` | warning | Node `importance` outside 0..1. | Kept; clamped to 0..1 by the layout. |
+| `bad-weight` | warning | Node `weight` (deprecated, without `importance`) outside 0..1. | Kept; clamped to 0..1 by the layout. |
+| `deprecated-weight` | warning | Nodes set `weight` (the old name of `importance`). One issue for all of them; `id` is the first node, the message has the count. | Read as `importance`. Rename the field. |
 | `bad-weight` | warning | Relation `weight` is not a positive finite number. | Treated as 1. |
 | `unknown-parent` | error | `node.parent` does not exist. | The node is kept, without a parent. |
 | `parent-layer` | error | Node and parent are in different layers. | The node is kept, without a parent. |
