@@ -1,7 +1,7 @@
 // 数据到模型，和节点的展开：整理过的数据（什么都不丢）、全部收起时的那张图和它的布局都缓存着；
 // 展开只在收起时的布局上添子节点（顶层节点不动），按现在展开的节点重新生成要画的图、重建模型。
 
-import { layoutStrata, placeChildren } from '../layout.js'
+import { layoutStrata, placeChildren } from '../layout/index.js'
 import { checkLayout } from '../layout-io.js'
 import { buildModel } from '../model.js'
 import { project } from '../resolve.js'

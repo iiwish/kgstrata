@@ -24,7 +24,7 @@ import type {
   StrataLayout,
 } from '../types.js'
 
-import { unionData } from '../layout.js'
+import { unionData } from '../layout/index.js'
 import { DEFAULT_LOCALE, builtinLocaleOf, message, type Locale } from '../locale.js'
 import { DEFAULT_SHAPE, magnitudeOf } from '../model.js'
 import { DARK, type Theme } from '../theme.js'

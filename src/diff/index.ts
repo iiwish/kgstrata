@@ -6,7 +6,7 @@
 //   await diff.show(before, after, { replaces: { 'c:customer': ['c:member'] } })
 
 import { getTheme } from '@kgdiff/scene'
-import { placeChildren, unionData } from '../layout.js'
+import { placeChildren, unionData } from '../layout/index.js'
 import type { Locale } from '../locale.js'
 import { buildModel, type Model } from '../model.js'
 import { Emitter, type ModeHandle, type StrataContext, type StrataMode, type StrataPlugin } from '../plugin.js'
@@ -170,7 +170,9 @@ export interface DiffQuiet {
 export function quietOf(diff: StrataDiff, layout: StrataLayout): DiffQuiet {
   const labels = new Uint8Array(diff.base.nodes.length)
   diff.base.nodes.forEach((n, i) => {
-    const hub = n.layer === layout.anchor && (layout.nodes.get(n.id)?.importance ?? 0) >= 0.8
+    // 子节点的重要度是在兄弟之间排的，不算枢纽
+    const p = layout.nodes.get(n.id)
+    const hub = n.layer === layout.anchor && !!p && p.depth === 0 && p.importance >= 0.8
     labels[i] = diff.scene.nodes[i].family === 'neutral' && !hub ? 1 : 0
   })
   const edges = new Float32Array(diff.base.edges.length)
