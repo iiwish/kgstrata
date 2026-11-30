@@ -7,6 +7,7 @@ export {
   type HoverInfo,
   type Inset,
   type LayerInfo,
+  type LayoutInfo,
   type LayoutProvider,
   type NodeInfo,
   type PointerPosition,

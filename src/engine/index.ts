@@ -6,12 +6,14 @@
 import { DEFAULT_LOCALE, message, type Locale, type MessageKey, type MessageOverrides } from '../locale.js'
 import { Emitter, type StrataEvents, type StrataPlugin } from '../plugin.js'
 import { StrataRenderer } from '../renderer/index.js'
-import { isFatal, normalize } from '../resolve.js'
+import { BackgroundLayout, LayoutCancelled } from '../layout/background.js'
+import { layoutStrata } from '../layout/index.js'
+import { isFatal, normalize, project } from '../resolve.js'
 import { createTheme, type DeepPartial, type Theme } from '../theme.js'
 import { Styler } from '../styler.js'
-import type { DataIssue, LabelOptions, StrataData } from '../types.js'
+import type { DataIssue, LabelOptions, Normalized, Resolved, StrataData, StrataLayout } from '../types.js'
 import { emit, hiddenOf, indexOf, layerIndex, layersOf, type Core } from './core.js'
-import { Expansion, layoutOf, normalizeOptions, rebuildModel } from './expansion.js'
+import { Expansion, injectedLayout, layoutDefaults, nodeCount, normalizeOptions, rebuildModel, wantsWorker } from './expansion.js'
 import { adoptMix, heroOnLoad, NO_HERO, yieldHero } from './hero.js'
 import { followTo, heroNow, heroTo, mixTo, switchTo } from './hero-actions.js'
 import { arrange, HiddenLayers, layerInfos } from './layers.js'
@@ -19,10 +21,10 @@ import { PluginHost } from './plugins.js'
 import { hoverAt, nodeInfo, Pointer } from './pointer.js'
 import { FrameLoop } from './loop.js'
 import { camera } from './shots.js'
-import type { HeroInfo, Inset, LayerInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
+import type { HeroInfo, Inset, LayerInfo, LayoutInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 import { applyView, focusOf, groupOf, readView, selectedOf, viewTargetOf, type ViewTarget } from './view.js'
 
-export type { HeroInfo, HoverInfo, Inset, LayerInfo, LayoutProvider, NodeInfo, PointerPosition, SelectInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
+export type { HeroInfo, HoverInfo, Inset, LayerInfo, LayoutInfo, LayoutProvider, NodeInfo, PointerPosition, SelectInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 
 // kgstrata 的核心：数据 → 布局 → 样式 → 渲染。管主次、隐藏层、节点的展开、悬停和选中、镜头、事件。
 // 路径回放、看变化这些是插件（strata.use），核心不认识它们；每帧的管线见 plugin.ts。
@@ -41,6 +43,12 @@ export class Strata {
   private readonly loop: FrameLoop
   // setView 按顺序调的那些动作（见 view.ts）
   private readonly viewTarget: ViewTarget
+  // 后台布局：第几次 setData（新的顶掉旧的）、是不是还在算、等着 ready() 的
+  private readonly background = new BackgroundLayout()
+  private job = 0
+  private pending = false
+  private lastLayout: LayoutInfo | null = null
+  private waiters: (() => void)[] = []
   // 面板挡住的四边（setInset）
   private _inset: Required<Inset> = { top: 0, right: 0, bottom: 0, left: 0 }
   /** `prefers-reduced-motion: reduce` at creation: no idle rotation, path replay jumps to the end. */
@@ -186,9 +194,28 @@ export class Strata {
     return this.core.active?.owner ?? null
   }
 
-  /** The object last passed to `setData`, as given; `null` before. */
+  /** The data drawn now, as passed to `setData`; `null` before. While a background layout runs (`layoutInfo.pending`) it is still the previous data. */
   get data(): StrataData | null {
     return this.source
+  }
+
+  /**
+   * Where the last `setData`'s layout stands, as the `layout` event gave it: `pending: true` while a Web
+   * Worker computes it (the previous picture, or nothing, is still drawn), then how it went. `null` before
+   * any data. See `ready()`.
+   */
+  get layoutInfo(): LayoutInfo | null {
+    return this.lastLayout && { ...this.lastLayout }
+  }
+
+  /**
+   * Resolves once the data last passed to `setData` is drawn: at once when nothing is pending (small
+   * graphs are drawn before `setData` returns), else when the background layout is done. A newer
+   * `setData` replaces the pending one, and the promise waits for that. Also resolves on `dispose`. Never rejects.
+   */
+  ready(): Promise<void> {
+    if (!this.pending) return Promise.resolve()
+    return new Promise((resolve) => this.waiters.push(resolve))
   }
 
   /** Subscribes to a core event. Returns the unsubscribe function. */
@@ -201,16 +228,64 @@ export class Strata {
    * When the whole input is unusable (wrong contract `version`: an `error` without `id`, see `isFatal`)
    * nothing changes: the view and `data` stay as they were. An unusable injected layout adds a
    * `'layout-incomplete'` warning and the layout is computed instead.
+   *
+   * Large graphs (see `StrataOptions.layoutWorker`) are laid out in a Web Worker: `setData` returns the
+   * issues at once, the previous picture stays until the layout is done, then the new data is drawn in
+   * one step (`layout` event with `pending: false`, `ready()` resolves). Calls made meanwhile apply to
+   * the picture drawn now. A newer `setData` replaces a pending one.
    */
   setData(input: StrataData): DataIssue[] {
     const c = this.core
     if (c.disposed) return []
+    const t0 = performance.now()
     const { data: normal, issues } = normalize(input, normalizeOptions(c))
     if (issues.some(isFatal)) return issues
+    const job = ++this.job
+    // 新数据顶掉还在后台算的那一次（停掉 worker，不白算）
+    if (this.pending) this.background.cancel()
+    const collapsed = project(normal)
+    const nodes = nodeCount(collapsed)
+    const given = injectedLayout(c, collapsed, issues)
+    if (given || !wantsWorker(c, collapsed) || !this.background.available) {
+      this.show(input, normal, collapsed, given ?? layoutStrata(collapsed, layoutDefaults(c, collapsed)))
+      this.settle({ pending: false, worker: false, nodes, ms: performance.now() - t0 })
+      return issues
+    }
+    // 大图：在 worker 里算，前一张图留着；算好了一步换上（不会画出一半）
+    const theme = c.theme
+    this.pending = true
+    this.lastLayout = { pending: true, worker: true, nodes, ms: 0 }
+    emit(c, 'layout', { ...this.lastLayout })
+    const local = () => layoutStrata(collapsed, layoutDefaults(c, collapsed))
+    this.background
+      .run(collapsed, layoutDefaults(c, collapsed))
+      .then(
+        (layout) => ({ layout, worker: true }),
+        // worker 出了问题（起不来、拷不过去）：改在主线程算，结果一样
+        (err) => (err instanceof LayoutCancelled ? null : { layout: local(), worker: false }),
+      )
+      .then((r) => {
+        if (!r || job !== this.job || c.disposed) return
+        // 算的时候换了主题：按新色板重新整理一遍（组的颜色变了，结构一样，布局照用）
+        const n = c.theme === theme ? normal : normalize(input, normalizeOptions(c)).data
+        this.show(input, n, n === normal ? collapsed : project(n), r.layout)
+        this.settle({ pending: false, worker: r.worker, nodes, ms: performance.now() - t0 })
+      })
+      .catch((err) => {
+        // 主线程上也算不出来（或者换上去时出错）：不吞掉，但等着的不能一直等
+        if (job === this.job) this.settle(null)
+        console.error(err)
+      })
+    return issues
+  }
+
+  // 布局有了：换上新数据，主次、隐藏层、状态按新图重来，镜头回到总览
+  private show(input: StrataData, normal: Normalized, collapsed: Resolved, layout: StrataLayout) {
+    const c = this.core
     this.source = input
     // 换了数据：接管的模式、插件挂在旧数据上的东西都作废
     this.plugins.dropMode()
-    c.expansion.load(normal, (collapsed) => layoutOf(c, collapsed, issues))
+    c.expansion.load(normal, collapsed, layout)
     rebuildModel(c)
     const model = c.model!
     const layers = model.data.layers
@@ -231,7 +306,17 @@ export class Strata {
     emit(c, 'hero', this.hero)
     emit(c, 'layers', this.layers)
     emit(c, 'expanded', this.expanded)
-    return issues
+  }
+
+  // 这次 setData 画上了（info 为 null：没画上，出错了）：放开等着的 ready()，发 layout 事件
+  private settle(info: LayoutInfo | null) {
+    this.pending = false
+    const waiters = this.waiters.splice(0)
+    if (info) {
+      this.lastLayout = info
+      emit(this.core, 'layout', { ...info })
+    } else if (this.lastLayout?.pending) this.lastLayout = null
+    for (const w of waiters) w()
   }
 
   /** Expanded nodes that actually have children. */
@@ -473,6 +558,8 @@ export class Strata {
   dispose() {
     if (this.core.disposed) return
     this.core.disposed = true
+    this.background.cancel()
+    this.settle(null)
     this.loop.stop()
     this.pointer.detach()
     this.plugins.dispose()

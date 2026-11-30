@@ -48,6 +48,39 @@ describe('validate', () => {
     expect(validate(sample())).toEqual([])
   })
 
+  it('节点的重要度叫 importance；旧名 weight 照样能用，合成一条 deprecated-weight 提醒', () => {
+    const d = sample()
+    d.nodes[0].weight = 0.5
+    d.nodes[1].weight = 0.2
+    d.nodes[2].importance = 0.9
+    const issues = validate(d)
+    expect(issues).toEqual([{ level: 'warning', code: 'deprecated-weight', id: 'ent', message: '2 node(s) (first: ent) set weight; it is now called importance (weight still works)' }])
+    expect(isFatal(issues[0])).toBe(false)
+    expect(validate(d, { locale: 'zh-CN' })[0].message).toContain('importance')
+  })
+
+  it('importance 超出 0..1：bad-importance；两个都写时只查 importance', () => {
+    const d = sample()
+    d.nodes[0].importance = 2
+    d.nodes[1].importance = 0.5
+    d.nodes[1].weight = 9
+    const codes = validate(d).map((i) => `${i.code}:${i.id}`)
+    expect(codes).toContain('bad-importance:ent')
+    expect(codes).not.toContain('bad-weight:person')
+  })
+
+  it('normalize：importance 优先，旧名 weight 兜底；ResolvedNode 上两个字段是同一个值', () => {
+    const d = sample()
+    d.nodes[0].importance = 0.3
+    d.nodes[0].weight = 0.8
+    d.nodes[1].weight = 0.6
+    const nodes = normalize(d).data.nodes
+    expect(nodes.find((n) => n.id === 'ent')).toMatchObject({ importance: 0.3, weight: 0.3 })
+    expect(nodes.find((n) => n.id === 'person')).toMatchObject({ importance: 0.6, weight: 0.6 })
+    expect(nodes.find((n) => n.id === 'invest')!.importance).toBeUndefined()
+    expect(layoutStrata(resolve(d).resolved).nodes.get('ent')!.importance).toBe(0.3)
+  })
+
   it('版本不对', () => {
     const d = { ...sample(), version: 1 } as unknown as StrataData
     expect(validate(d).map((i) => i.code)).toContain('version')

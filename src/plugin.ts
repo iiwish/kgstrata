@@ -13,7 +13,7 @@
 //
 // 这个文件只放类型和两个小工具（事件、视图状态的登记），不引入渲染器，可以单独测。
 
-import type { HoverInfo, HeroInfo, LayerInfo, SelectInfo, StrataView } from './engine/types.js'
+import type { HoverInfo, HeroInfo, LayerInfo, LayoutInfo, SelectInfo, StrataView } from './engine/types.js'
 import { DEFAULT_LOCALE, message, StrataError, type Locale, type MessageKey } from './locale.js'
 import type { Model } from './model.js'
 import type { RendererBase, StrataRenderer } from './renderer/index.js'
@@ -127,6 +127,8 @@ export interface StrataEvents {
   locale: Locale
   /** The theme changed (`setTheme`); the new full theme. */
   theme: Theme
+  /** `setData`'s layout started in a Web Worker (`pending: true`) or the new data is drawn (`pending: false`). See `LayoutInfo`. */
+  layout: LayoutInfo
 }
 
 /**
@@ -141,7 +143,7 @@ export interface StrataEvents {
  * the matching events itself (taking over and releasing already emit `hover(null)`).
  */
 export interface StrataContext {
-  /** The object last passed to `setData`, as given (`strata.data`); `null` before. */
+  /** The data drawn now, as given to `setData` (`strata.data`); `null` before. While a background layout runs it is still the previous data. */
   readonly data: StrataData | null
   /** The normal view's model; `null` before `setData`. Unchanged while a mode has taken over. */
   readonly model: Model | null

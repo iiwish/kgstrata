@@ -1,7 +1,7 @@
 // React 封装里不碰 DOM 的那部分：把引擎的状态做成 useSyncExternalStore 认的“外部仓库”、创建实例、接事件、
 // 面板的几处判断。都是纯函数，tests/react.test.tsx 直接测；组件和 hook 只是把它们接到 React 上。
 
-import type { HeroInfo, HoverInfo, LayerInfo, NodeInfo, SelectInfo, Strata, StrataOptions } from '../engine/index.js'
+import type { HeroInfo, HoverInfo, LayerInfo, LayoutInfo, NodeInfo, SelectInfo, Strata, StrataOptions } from '../engine/index.js'
 import { DEFAULT_LOCALE, message, type Locale, type MessageKey } from '../locale.js'
 import type { StrataEvents, StrataPlugin } from '../plugin.js'
 import { DARK, type Theme } from '../theme.js'
@@ -23,12 +23,14 @@ export interface StrataState {
   locale: { locale: Locale; messages: Readonly<Partial<Record<MessageKey, string>>> }
   /** The instance's theme (`strata.theme`, `theme` event); `null` without an instance. */
   theme: Theme | null
+  /** Where `setData`'s layout stands (`strata.layoutInfo`, `layout` event): `pending` while a Web Worker computes it; `null` before data or without an instance. */
+  layout: LayoutInfo | null
 }
 
 export type StrataStateKey = keyof StrataState
 
 /** The members of `Strata` the state stores use (tests can pass a fake). */
-export type StrataSource = Pick<Strata, 'on' | 'layers' | 'hero' | 'expanded' | 'focus' | 'locale' | 'messages' | 'theme'>
+export type StrataSource = Pick<Strata, 'on' | 'layers' | 'hero' | 'expanded' | 'focus' | 'locale' | 'messages' | 'theme' | 'layoutInfo'>
 
 interface Spec<K extends StrataStateKey> {
   event: keyof StrataEvents
@@ -45,10 +47,11 @@ const SPECS: { [K in StrataStateKey]: Spec<K> } = {
   // 文案覆盖换了而语言没变时也要重画：两样一起读
   locale: { event: 'locale', read: (s) => ({ locale: s.locale, messages: s.messages }), next: (s) => ({ locale: s.locale, messages: s.messages }) },
   theme: { event: 'theme', read: (s) => s.theme },
+  layout: { event: 'layout', read: (s) => s.layoutInfo },
 }
 
 /** The values without an instance. */
-export const EMPTY_STATE: Readonly<StrataState> = Object.freeze({ layers: [], hero: null, expanded: [], focus: null, locale: { locale: DEFAULT_LOCALE, messages: {} }, theme: null })
+export const EMPTY_STATE: Readonly<StrataState> = Object.freeze({ layers: [], hero: null, expanded: [], focus: null, locale: { locale: DEFAULT_LOCALE, messages: {} }, theme: null, layout: null })
 
 /** Structural equality over JSON-like values: unchanged content keeps the old reference, so React does not re-render. */
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -151,6 +154,8 @@ export interface StrataEventProps {
   onContextRestored?: () => void
   onLocale?: (locale: Locale) => void
   onTheme?: (theme: Theme) => void
+  /** `setData`'s layout started in a Web Worker, or the new data is drawn (see `LayoutInfo`). */
+  onLayout?: (info: LayoutInfo) => void
 }
 
 export const EVENT_PROPS = {
@@ -164,6 +169,7 @@ export const EVENT_PROPS = {
   onContextRestored: 'contextrestored',
   onLocale: 'locale',
   onTheme: 'theme',
+  onLayout: 'layout',
 } as const satisfies Record<keyof StrataEventProps, keyof StrataEvents>
 
 /** Subscribes all event props at once; callbacks are read from `current()` each time, so new functions need no resubscription. Returns the function that unsubscribes all. */

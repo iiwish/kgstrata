@@ -1,0 +1,329 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { small } from './fixtures/small'
+import { stress } from '../demo/src/data'
+import { BackgroundLayout, LayoutCancelled, layoutInput } from '../src/layout/background'
+import { layoutStrata } from '../src/layout'
+import { normalize, project } from '../src/resolve'
+import type { LayoutInfo } from '../src/engine'
+import type { StrataData } from '../src/types'
+
+// 大图的布局放到 Web Worker 里算。Node 里没有 Worker：换成一个假的，它在同一个线程里跑真正的 worker.ts
+// （消息照样 structuredClone 一遍，和浏览器里过线程一样），时机由测试控制：flush() 才把排着的消息投出去。
+
+/** worker.ts 挂在 self 上的那一头 */
+const scope: { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: unknown) => void } = { onmessage: null, postMessage: () => {} }
+
+/** 排着还没投的消息 */
+let queue: (() => void)[] = []
+const flush = async () => {
+  while (queue.length) queue.shift()!()
+  // 让 then 链跑完
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+
+class FakeWorker {
+  static made: FakeWorker[] = []
+  /** 下一个起来的 worker 加载失败（像 404、CSP 不让） */
+  static failNext = false
+  onmessage: ((e: { data: unknown }) => void) | null = null
+  onerror: ((e: { message: string; preventDefault(): void }) => void) | null = null
+  onmessageerror: (() => void) | null = null
+  terminated = false
+  readonly fails: boolean
+  constructor(
+    readonly url: URL,
+    readonly opts: { type?: string; name?: string },
+  ) {
+    FakeWorker.made.push(this)
+    this.fails = FakeWorker.failNext
+    FakeWorker.failNext = false
+  }
+  postMessage(msg: unknown) {
+    const data = structuredClone(msg)
+    queue.push(() => {
+      if (this.terminated) return
+      if (this.fails) return this.onerror?.({ message: '', preventDefault() {} })
+      scope.postMessage = (reply) => !this.terminated && this.onmessage?.({ data: structuredClone(reply) })
+      scope.onmessage!({ data })
+    })
+  }
+  terminate() {
+    this.terminated = true
+  }
+}
+
+beforeAll(async () => {
+  vi.stubGlobal('self', scope)
+  await import('../src/layout/worker')
+  vi.unstubAllGlobals()
+})
+
+const collapsedOf = (d: StrataData) => project(normalize(d).data)
+
+describe('layoutInput：只发布局要的', () => {
+  it('布局结果和拿整份数据算的一模一样', () => {
+    for (const d of [small(3), stress(120)]) {
+      const r = collapsedOf(d)
+      expect(layoutStrata(layoutInput(r), { radius: 30 })).toEqual(layoutStrata(r, { radius: 30 }))
+    }
+  })
+
+  it('不带标签、属性：拷得过去（属性里有函数也行）', () => {
+    const r = collapsedOf(small(3))
+    r.layers[0].nodes[0].attrs = { f: (() => 1) as unknown as string }
+    expect(() => structuredClone(r)).toThrow()
+    const input = layoutInput(r)
+    expect(() => structuredClone(input)).not.toThrow()
+    expect(JSON.stringify(input)).not.toContain(r.layers[0].nodes[0].label)
+  })
+})
+
+describe('BackgroundLayout', () => {
+  beforeEach(() => {
+    queue = []
+    FakeWorker.made = []
+    vi.stubGlobal('Worker', FakeWorker)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('在 worker 里算，结果和主线程的一样；worker 是 module 类型，地址指着 worker 文件', async () => {
+    const bg = new BackgroundLayout()
+    expect(bg.available).toBe(true)
+    const r = collapsedOf(small(3))
+    const p = bg.run(r, { radius: 30 })
+    await flush()
+    expect(await p).toEqual(layoutStrata(r, { radius: 30 }))
+    expect(FakeWorker.made).toHaveLength(1)
+    expect(FakeWorker.made[0].opts.type).toBe('module')
+    expect(String(FakeWorker.made[0].url)).toMatch(/worker\.(ts|js)$/)
+    // 第二次用同一个 worker
+    const p2 = bg.run(r, {})
+    await flush()
+    await p2
+    expect(FakeWorker.made).toHaveLength(1)
+  })
+
+  it('cancel：停掉 worker，等着的 reject LayoutCancelled；下次起一个新的', async () => {
+    const bg = new BackgroundLayout()
+    const p = bg.run(collapsedOf(small(3)), {})
+    bg.cancel()
+    await expect(p).rejects.toBeInstanceOf(LayoutCancelled)
+    expect(FakeWorker.made[0].terminated).toBe(true)
+    const p2 = bg.run(collapsedOf(small(2)), {})
+    await flush()
+    await expect(p2).resolves.toBeTruthy()
+    expect(FakeWorker.made).toHaveLength(2)
+  })
+
+  it('worker 起不来：reject，以后不再用它', async () => {
+    FakeWorker.failNext = true
+    const bg = new BackgroundLayout()
+    const p = bg.run(collapsedOf(small(3)), {})
+    await flush()
+    await expect(p).rejects.toThrow(/layout worker failed/)
+    expect(bg.available).toBe(false)
+  })
+
+  it('没有 Worker（测试、服务端渲染）：不可用', () => {
+    vi.stubGlobal('Worker', undefined)
+    expect(new BackgroundLayout().available).toBe(false)
+  })
+})
+
+// ─── 引擎：setData 在后台布局 ────────────────────────────────────────────────
+
+const calls: { name: string; args: unknown[] }[] = []
+const record =
+  (name: string) =>
+  (...args: unknown[]) =>
+    void calls.push({ name, args })
+
+vi.mock('../src/renderer/index.js', () => ({
+  FLOAT: 0.45,
+  StrataRenderer: class {
+    gl = { domElement: { addEventListener() {}, removeEventListener() {}, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) } }
+    rig = {
+      idleRotate: true,
+      fitAspect: 1,
+      fitHeight: 1,
+      controls: { addEventListener() {}, target: { x: 0, y: 0, z: 0 } },
+      camera: { position: { x: 0, y: 0, z: 40 } },
+      frame: record('frame'),
+      fit: record('fit'),
+      fly: record('fly'),
+    }
+    theme: unknown
+    constructor(_host: unknown, opts: { theme: unknown }) {
+      this.theme = opts.theme
+    }
+    setBase = record('setBase')
+    setLayout = record('setLayout')
+    setInset = record('setInset')
+    resize() {}
+    restore() {}
+    dispose() {}
+    goalY = () => 0
+    goalScale = () => 1
+    pick = () => -1
+    setTheme = (t: unknown) => {
+      this.theme = t
+    }
+  },
+}))
+
+const { Strata } = await import('../src/engine')
+const host = {} as HTMLElement
+type S = InstanceType<typeof Strata>
+const baseLayoutOf = (s: S) => (s as unknown as { core: { expansion: { baseLayout: unknown } } }).core.expansion.baseLayout
+const setBases = () => calls.filter((c) => c.name === 'setBase').length
+
+describe('Strata.setData：大图在后台布局', () => {
+  beforeEach(() => {
+    calls.length = 0
+    queue = []
+    FakeWorker.made = []
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.stubGlobal('Worker', FakeWorker)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const watch = (s: S) => {
+    const seen: LayoutInfo[] = []
+    const order: string[] = []
+    s.on('layout', (i) => {
+      seen.push(i)
+      order.push(`layout:${i.pending}`)
+    })
+    s.on('layers', () => order.push('layers'))
+    return { seen, order }
+  }
+
+  it('setData 马上返回问题；算的时候什么都不换，算好了一步换上，再发 layout、放开 ready()', async () => {
+    const s = new Strata(host, { layoutWorker: true })
+    const { seen, order } = watch(s)
+    const d = small(3)
+    const issues = s.setData(d)
+    expect(Array.isArray(issues)).toBe(true)
+    expect(s.data).toBe(null)
+    expect(s.layers).toEqual([])
+    expect(s.layoutInfo).toMatchObject({ pending: true, worker: true, ms: 0 })
+    expect(setBases()).toBe(0)
+    let ready = false
+    void s.ready().then(() => (ready = true))
+    await Promise.resolve()
+    expect(ready).toBe(false)
+
+    await flush()
+    expect(ready).toBe(true)
+    expect(s.data).toBe(d)
+    expect(setBases()).toBe(1)
+    expect(s.layoutInfo).toMatchObject({ pending: false, worker: true })
+    expect(s.layoutInfo!.nodes).toBe(collapsedOf(d).layers.reduce((n, l) => n + l.nodes.length, 0))
+    expect(order).toEqual(['layout:true', 'layers', 'layout:false'])
+    expect(seen[1].ms).toBeGreaterThanOrEqual(0)
+    // 和主线程算的一样
+    const r = collapsedOf(d)
+    expect(baseLayoutOf(s)).toEqual(layoutStrata(r, { radius: 26 }))
+    s.dispose()
+  })
+
+  it('新的 setData 顶掉还在算的：停掉旧 worker，只画最后那份；ready() 等到它', async () => {
+    const s = new Strata(host, { layoutWorker: true })
+    const { order } = watch(s)
+    s.setData(small(2))
+    const waiting = s.ready()
+    const last = small(3)
+    s.setData(last)
+    expect(FakeWorker.made[0].terminated).toBe(true)
+    await flush()
+    await waiting
+    expect(s.data).toBe(last)
+    expect(setBases()).toBe(1)
+    expect(order.filter((o) => o === 'layout:false')).toHaveLength(1)
+    s.dispose()
+  })
+
+  it('还在算时来了小图（同步画）：后台那次作废', async () => {
+    const s = new Strata(host, { layoutWorker: 50 })
+    s.setData(stress(60))
+    expect(s.layoutInfo!.pending).toBe(true)
+    const tiny = small(2)
+    s.setData(tiny)
+    expect(s.layoutInfo).toMatchObject({ pending: false, worker: false })
+    expect(s.data).toBe(tiny)
+    await flush()
+    expect(s.data).toBe(tiny)
+    expect(setBases()).toBe(1)
+    s.dispose()
+  })
+
+  it('worker 起不来：改在主线程算，照样画上（worker: false）；以后都同步', async () => {
+    FakeWorker.failNext = true
+    const s = new Strata(host, { layoutWorker: true })
+    const { seen } = watch(s)
+    const d = small(3)
+    s.setData(d)
+    await flush()
+    await s.ready()
+    expect(s.data).toBe(d)
+    expect(seen.at(-1)).toMatchObject({ pending: false, worker: false })
+    s.setData(small(2))
+    expect(s.layoutInfo).toMatchObject({ pending: false, worker: false })
+    expect(FakeWorker.made).toHaveLength(1)
+    s.dispose()
+  })
+
+  it('缺省：小图同步画（setData 返回前就画上了），大图才用 worker', async () => {
+    const s = new Strata(host)
+    const { seen } = watch(s)
+    s.setData(small(3))
+    expect(seen).toEqual([expect.objectContaining({ pending: false, worker: false })])
+    expect(setBases()).toBe(1)
+    await expect(s.ready()).resolves.toBeUndefined()
+    s.setData(stress(300))
+    expect(s.layoutInfo!.pending).toBe(true)
+    s.dispose()
+  })
+
+  it('layoutWorker: false、没有 Worker、注入的布局：都同步', () => {
+    const off = new Strata(host, { layoutWorker: false })
+    off.setData(stress(300))
+    expect(off.layoutInfo).toMatchObject({ pending: false, worker: false })
+    off.dispose()
+
+    const given = layoutStrata(collapsedOf(small(3)), { radius: 26 })
+    const injected = new Strata(host, { layoutWorker: true, layout: () => given })
+    injected.setData(small(3))
+    expect(injected.layoutInfo).toMatchObject({ pending: false, worker: false })
+    expect(baseLayoutOf(injected)).toBe(given)
+    injected.dispose()
+
+    vi.stubGlobal('Worker', undefined)
+    const none = new Strata(host, { layoutWorker: true })
+    none.setData(small(3))
+    expect(none.layoutInfo).toMatchObject({ pending: false, worker: false })
+    none.dispose()
+  })
+
+  it('算的时候换了主题：换上时组的颜色按新色板', async () => {
+    const s = new Strata(host, { layoutWorker: true })
+    s.setData(small(3))
+    s.setTheme({ palette: ['#123456'] })
+    await flush()
+    const groups = (s as unknown as { core: { model: { data: { groups: { color: string }[] } } } }).core.model.data.groups
+    expect(groups.map((g) => g.color)).toContain('#123456')
+    s.dispose()
+  })
+
+  it('dispose：停掉 worker，ready() 放开', async () => {
+    const s = new Strata(host, { layoutWorker: true })
+    s.setData(small(3))
+    const waiting = s.ready()
+    s.dispose()
+    await waiting
+    expect(FakeWorker.made[0].terminated).toBe(true)
+    await flush()
+    expect(setBases()).toBe(0)
+  })
+})

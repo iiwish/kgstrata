@@ -59,6 +59,15 @@ export interface StrataOptions {
   anchor?: string
   /** Injects a precomputed layout (see `LayoutProvider`). Expanded children are still added on top of it with `placeChildren`. */
   layout?: LayoutProvider
+  /**
+   * Where `setData` computes the layout. A number: in a Web Worker when the graph has at least that many
+   * top-level nodes (all layers together), on the main thread below. `true`: always in a worker; `false`:
+   * always on the main thread. Default `300` (about where the main-thread layout starts taking a few hundred milliseconds). Without `Worker` (tests, server rendering), when an injected
+   * layout is used, or when the worker cannot start, the layout runs on the main thread. While a worker
+   * computes, the previous picture stays and `setData` has already returned; the `layout` event and
+   * `strata.ready()` say when the new data is drawn.
+   */
+  layoutWorker?: boolean | number
   /** Layer ids hidden at start. Change them later with `setLayerVisible`. */
   hidden?: string[]
   /** Node ids expanded at start (their children are drawn). Change them later with `setExpanded` / `expand`. */
@@ -111,6 +120,22 @@ export interface StrataView {
   spread: number
   /** Camera position and target. */
   camera: { position: [number, number, number]; target: [number, number, number] }
+}
+
+/**
+ * Payload of the `layout` event. `setData` emits it with `pending: true` when the layout starts in a
+ * Web Worker (the previous picture stays), and with `pending: false` once the new data is drawn (sync
+ * layouts emit only this one, before `setData` returns).
+ */
+export interface LayoutInfo {
+  /** `true`: a layout is running in the background; `false`: the data passed to `setData` is drawn. */
+  pending: boolean
+  /** The layout ran (or runs) in a Web Worker. `false` for injected layouts, graphs below the `layoutWorker` threshold, and when the worker could not start (the main thread computed it then). */
+  worker: boolean
+  /** Top-level nodes laid out, all layers together. */
+  nodes: number
+  /** Milliseconds from `setData` until drawn; `0` while pending. */
+  ms: number
 }
 
 /** One layer, as the `layers` event and `strata.layers` give it. */

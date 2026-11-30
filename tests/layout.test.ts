@@ -153,6 +153,16 @@ describe('layoutStrata', () => {
     for (const s of byDeg.values()) expect(s.size).toBe(1)
   })
 
+  it('importance 覆盖排名，和旧名 weight 一样；两个都写时 importance 优先', () => {
+    const d = sample()
+    d.layers[1].nodes[0].importance = 0.25
+    d.layers[1].nodes[0].weight = 0.75
+    d.layers[1].nodes[1].importance = -2
+    const l2 = layoutStrata(d)
+    expect(l2.nodes.get(d.layers[1].nodes[0].id)!.importance).toBe(0.25)
+    expect(l2.nodes.get(d.layers[1].nodes[1].id)!.importance).toBe(0)
+  })
+
   it('radius 选项', () => {
     const l2 = layoutStrata(sample(), { radius: 40 })
     const maxR = Math.max(...layerNodes(l2, 0).map((n) => Math.hypot(n.x, n.z)))
@@ -481,6 +491,29 @@ describe('placeChildren：展开出来的子节点', () => {
     expect(base.linkClass.get('A|落地|T1')).toBe('primary')
     expect(lay.linkClass.get('A|落地|T1.a')).toBe('primary')
     expect(lay.linkClass.get('A|落地|T1.b')).toBe('primary')
+  })
+
+  it('子节点的重要度：兄弟之间按连接数排名，数据里给了的照给的（importance 优先于旧名 weight）', () => {
+    // T1.a、T1.b 各有一条映射，T1.c 没有：c 最低，a、b 并列
+    expect(lay.nodes.get('T1.c')!.importance).toBe(0)
+    expect(lay.nodes.get('T1.a')!.importance).toBe(lay.nodes.get('T1.b')!.importance)
+    expect(lay.nodes.get('T1.a')!.importance).toBeGreaterThan(0)
+    const given = structuredClone(open)
+    const kids = given.layers[1].nodes.filter((n) => n.parent === 'T1')
+    kids[0].weight = 0.1
+    kids[2].importance = 0.9
+    kids[2].weight = 0.1
+    kids[1].importance = 7
+    const l2 = placeChildren(base, given)
+    expect(l2.nodes.get('T1.a')!.importance).toBe(0.1)
+    expect(l2.nodes.get('T1.b')!.importance).toBe(1)
+    expect(l2.nodes.get('T1.c')!.importance).toBe(0.9)
+  })
+
+  it('一个父节点只有一个子节点：重要度 1（和只有一个节点的层一样）', () => {
+    const one = twoGraphs()
+    one.layers[1].nodes.push({ id: 'T1.only', label: 'only', parent: 'T1' })
+    expect(placeChildren(base, one).nodes.get('T1.only')!.importance).toBe(1)
   })
 
   it('直接拿带子节点的图去布局也行：先摆顶层，再摆子节点', () => {
