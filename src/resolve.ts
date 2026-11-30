@@ -280,47 +280,62 @@ export interface ProjectOptions {
    * (counted in the parent's `more`). Default `CHILD_LIMIT` (40); `Infinity` draws all.
    */
   childLimit?: number
+  /** The children to leave folded although their parent is expanded, instead of working it out from `childLimit` (see `foldBeyondLimit`). */
+  fold?: ReadonlySet<string>
 }
 
-/** Builds the graph to draw for the expanded nodes (ids). Top-level nodes are drawn; a child is drawn when its parent is drawn and expanded, unless it is one of the children without relations beyond `childLimit`. Hidden nodes count as their nearest drawn ancestor: their relations roll up to it, merged per node pair and type with weights added; relations whose ends fold into the same node are dropped. Relations within a layer become its edges, between layers mappings. */
+/**
+ * The children of expanded nodes that stay folded because of `childLimit`. With several versions of
+ * the same data (comparing), the choice is made once over all of them, so a child is drawn in every
+ * version or in none: per parent, the children of all versions (in the order they first appear), and
+ * a child counts as related when it or a descendant carries a relation in any version.
+ */
+export function foldBeyondLimit(versions: readonly Normalized[], expanded: Iterable<string>, limit: number = CHILD_LIMIT): Set<string> {
+  const open = expanded instanceof Set ? (expanded as Set<string>) : new Set(expanded)
+  const capped = new Set<string>()
+  if (open.size === 0 || !(limit < Infinity)) return capped
+  const kids = new Map<string, Set<string>>()
+  for (const v of versions) {
+    for (const n of v.nodes) {
+      if (n.parent === undefined || !open.has(n.parent)) continue
+      const set = kids.get(n.parent)
+      if (set) set.add(n.id)
+      else kids.set(n.parent, new Set([n.id]))
+    }
+  }
+  if (![...kids.values()].some((k) => k.size > limit)) return capped
+  // 自己或者子孙连着关系的节点（哪一版里连着都算）
+  const related = new Set<string>()
+  for (const v of versions) {
+    const byId = new Map(v.nodes.map((n) => [n.id, n]))
+    const mark = (id: string) => {
+      for (let cur: string | undefined = id; cur !== undefined && !related.has(cur); cur = byId.get(cur)?.parent) related.add(cur)
+    }
+    for (const r of v.relations) {
+      mark(r.source)
+      mark(r.target)
+    }
+  }
+  for (const ids of kids.values()) {
+    if (ids.size <= limit) continue
+    let room = Math.max(0, limit - [...ids].filter((id) => related.has(id)).length)
+    for (const id of ids) {
+      if (related.has(id)) continue
+      if (room > 0) room--
+      else capped.add(id)
+    }
+  }
+  return capped
+}
+
+/** Builds the graph to draw for the expanded nodes (ids). Top-level nodes are drawn; a child is drawn when its parent is drawn and expanded, unless it is one of the children without relations beyond `childLimit` (or in `fold`). Hidden nodes count as their nearest drawn ancestor: their relations roll up to it, merged per node pair and type with weights added; relations whose ends fold into the same node are dropped. Relations within a layer become its edges, between layers mappings. */
 export function project(data: Normalized, expanded: Iterable<string> = [], opts: ProjectOptions = {}): Resolved {
   const open = expanded instanceof Set ? (expanded as Set<string>) : new Set(expanded)
   const byId = new Map(data.nodes.map((n) => [n.id, n]))
   // 展开的节点孩子太多：带关系的孩子都画，不带的按数据顺序补到上限，其余的仍收着
-  const limit = opts.childLimit ?? CHILD_LIMIT
-  const capped = new Set<string>()
+  const capped = opts.fold ?? foldBeyondLimit([data], open, opts.childLimit ?? CHILD_LIMIT)
   const more = new Map<string, number>()
-  if (open.size > 0 && limit < Infinity) {
-    const kids = new Map<string, string[]>()
-    for (const n of data.nodes) {
-      if (n.parent === undefined || !open.has(n.parent)) continue
-      const arr = kids.get(n.parent)
-      if (arr) arr.push(n.id)
-      else kids.set(n.parent, [n.id])
-    }
-    if ([...kids.values()].some((k) => k.length > limit)) {
-      // 自己或者子孙连着关系的节点
-      const related = new Set<string>()
-      const mark = (id: string) => {
-        for (let cur: string | undefined = id; cur !== undefined && !related.has(cur); cur = byId.get(cur)?.parent) related.add(cur)
-      }
-      for (const r of data.relations) {
-        mark(r.source)
-        mark(r.target)
-      }
-      for (const [pid, ids] of kids) {
-        if (ids.length <= limit) continue
-        let room = Math.max(0, limit - ids.filter((id) => related.has(id)).length)
-        for (const id of ids) {
-          if (related.has(id)) continue
-          if (room > 0) room--
-          else capped.add(id)
-        }
-        const hidden = ids.filter((id) => capped.has(id)).length
-        if (hidden > 0) more.set(pid, hidden)
-      }
-    }
-  }
+  for (const n of data.nodes) if (n.parent !== undefined && open.has(n.parent) && capped.has(n.id)) more.set(n.parent, (more.get(n.parent) ?? 0) + 1)
   // 每个节点算在谁头上（画出来的节点算在自己头上）
   const shown = new Map<string, string>()
   const topOf = (id: string): string => {

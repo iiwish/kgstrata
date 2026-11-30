@@ -22,7 +22,8 @@ npm install kgstrata
 |---|---|
 | `validate(data, { locale? })` | List of `DataIssue`. Never throws. See [data.md](data.md#validation). |
 | `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`. Drops broken items, fills defaults, keeps everything else (children and their relations included). Names given per language are picked in `locale` (default `'en'`), so `Normalized` and `Resolved` hold plain strings; see [data.md](data.md#names-in-several-languages). |
-| `project(normalized, expanded?, opts?)` | `Resolved`: the graph to draw for a set of expanded node ids. Folds children into ancestors and rolls up their relations. `opts.childLimit` (default `CHILD_LIMIT`, 40): children without relations beyond it stay folded, counted in the parent's `more`. |
+| `project(normalized, expanded?, opts?)` | `Resolved`: the graph to draw for a set of expanded node ids. Folds children into ancestors and rolls up their relations. `opts.childLimit` (default `CHILD_LIMIT`, 40): children without relations beyond it stay folded, counted in the parent's `more`. `opts.fold` gives that set directly. |
+| `foldBeyondLimit(versions, expanded, limit?)` | The children that `childLimit` leaves folded, decided once over several versions of the data (a child is drawn in all or none). Pass the result as `project(v, expanded, { fold })` for each version when comparing. |
 | `resolve(data, opts?)` | `normalize` + `project` with everything collapsed: `{ resolved, issues }`. |
 | `relationId(relation)` | The id a relation gets when it has none: `source\|type\|target`. |
 | `DEFAULT_NODE_STYLES` | Built-in `type` → shape table. |

@@ -277,7 +277,7 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 | `disposed` | The engine was disposed; drop late async results. |
 | `hidden` | `ReadonlySet<number>` of hidden layer indexes. |
 | `expanded` | `ReadonlySet<string>` of expanded node ids, as set (including ids without children). |
-| `childLimit` | The engine's `childLimit` (most children drawn per expanded node). Pass it to `project(normal, expanded, { childLimit })` so a mode draws the same children as the normal view. |
+| `childLimit` | The engine's `childLimit` (most children drawn per expanded node). Pass it to `project(normal, expanded, { childLimit })` so a mode draws the same children as the normal view; with two versions use `foldBeyondLimit([a, b], expanded, childLimit)` and pass the result as `fold`. |
 | `indexOf(id)` | Index of a node in the normal view; a folded child maps to its drawn ancestor; `-1` if absent. |
 
 **Use the core's rules**

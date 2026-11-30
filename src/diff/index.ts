@@ -11,7 +11,7 @@ import type { Locale } from '../locale.js'
 import { buildModel, type Model } from '../model.js'
 import { Emitter, type ModeHandle, type StrataContext, type StrataMode, type StrataPlugin } from '../plugin.js'
 import type { RendererBase } from '../renderer/index.js'
-import { hasLocalizedText, project } from '../resolve.js'
+import { foldBeyondLimit, hasLocalizedText, project } from '../resolve.js'
 import type { Theme } from '../theme.js'
 import type { Looks, StrataData, StrataLayout } from '../types.js'
 import { buildStrataDiff, createDiffLooks, hunkIndex, type ChangeFamily, type DiffFrameState, type DiffView, type StrataDiff } from './adapter.js'
@@ -239,8 +239,10 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
     // 布局用两版都收起时的合集：展开、收起不让图重新洗牌。对比用现在展开的样子
     const flat = unionData(project(nb), project(na))
     const open = ctx.expanded
-    const b = project(nb, open, { childLimit: ctx.childLimit })
-    const a = project(na, open, { childLimit: ctx.childLimit })
+    // 超过 childLimit 收着哪些子节点，两版一起定：同一个字段不会一版画了、一版没画，被当成增删
+    const fold = foldBeyondLimit([nb, na], open, ctx.childLimit)
+    const b = project(nb, open, { fold })
+    const a = project(na, open, { fold })
     const union = unionData(b, a)
     const layout = placeChildren(ctx.layoutOf(flat), union)
     const model = buildModel(union, layout, ctx.theme)

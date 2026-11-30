@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Expansion } from '../src/engine/expansion'
 import { layoutStrata } from '../src/layout'
 import { buildModel } from '../src/model'
-import { normalize, project } from '../src/resolve'
+import { foldBeyondLimit, normalize, project } from '../src/resolve'
 import { Styler, type StyleState } from '../src/styler'
 import type { StrataData } from '../src/types'
 
@@ -65,5 +65,38 @@ describe('childLimit', () => {
     }
     expect(look()).toBe('+20')
     expect(look(Infinity)).toBeNull()
+  })
+})
+
+describe('两版一起定收哪些（看变化）', () => {
+  const drawn = (r: ReturnType<typeof project>) => new Set(r.layers[1].nodes.filter((n) => n.parent === 'wide').map((n) => n.id))
+  const before = normalize(data(50)).data
+  // 后一版删掉 f2..f11，又给 f45 加了一条映射
+  const after = (() => {
+    const d = data(50)
+    d.nodes = d.nodes.filter((n) => !/^wide\.f([2-9]|1[01])$/.test(n.id))
+    d.relations.push({ source: 'c', target: 'wide.f45', type: 'maps-to' })
+    return normalize(d).data
+  })()
+  const removed = new Set(Array.from({ length: 10 }, (_, i) => `wide.f${i + 2}`))
+
+  it('没改的字段两版要么都画、要么都不画：只有真删掉的不一样', () => {
+    const fold = foldBeyondLimit([before, after], ['wide'])
+    const b = drawn(project(before, ['wide'], { fold }))
+    const a = drawn(project(after, ['wide'], { fold }))
+    for (const id of a) expect(b.has(id)).toBe(true)
+    for (const id of b) if (!a.has(id)) expect(removed.has(id)).toBe(true)
+    // 后一版才有映射的字段：两版都画，比出来是“加了映射”而不是“加了字段”
+    expect(a.has('wide.f45')).toBe(true)
+    expect(b.has('wide.f45')).toBe(true)
+    // 每一版各自记着自己有几个没画
+    expect(project(before, ['wide'], { fold }).layers[1].nodes.find((n) => n.id === 'wide')!.more).toBe(50 - b.size)
+    expect(project(after, ['wide'], { fold }).layers[1].nodes.find((n) => n.id === 'wide')!.more).toBe(40 - a.size)
+  })
+
+  it('各算各的会出假的增删（这就是要一起定的原因）', () => {
+    const b = drawn(project(before, ['wide']))
+    const a = drawn(project(after, ['wide']))
+    expect([...a].some((id) => !b.has(id))).toBe(true)
   })
 })
