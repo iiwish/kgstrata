@@ -50,8 +50,8 @@ const OPTIONS: StrataOptions = {
   nodeStyles: SET === shop ? { board: { shape: 'page' } } : SAGA.NODE_STYLES,
   locale: ZH ? 'zh-CN' : 'en',
   messages: SET === shop ? undefined : SAGA.messages(LANG),
-  // ?worker=0 在主线程算布局（对比卡顿用），?worker=1 再小的图也放到 worker 里；不写按缺省（300 个节点起）
-  layoutWorker: QUERY.get('worker') === '0' ? false : QUERY.get('worker') === '1' ? true : undefined,
+  // 大图的布局放到 worker 里（要自己打开）：300 个节点起。?worker=0 在主线程算（对比卡顿用），?worker=1 再小的图也放到 worker 里
+  layoutWorker: QUERY.get('worker') === '0' ? false : QUERY.get('worker') === '1' ? 0 : true,
 }
 // 路径回放、看变化、映射审计是插件：不装就只是一张 3D 图
 const PLUGINS = [pathPlugin(), diffPlugin(), auditPlugin()] as const

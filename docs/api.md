@@ -30,7 +30,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `secondaryScale` | `number` | `0.56` | Size of the layer next to the hero, relative to the hero. Clamped to 0.2..1. Layers further away get smaller (×0.72 per step, at least 0.24). |
 | `anchor` | `string` | layer with the most mappings | Layer id used as the layout anchor: it is laid out by force simulation, the others are aligned to it. Same as `LayoutOptions.anchor` and `StrataLayout.anchor` in [headless.md](headless.md). |
 | `layout` | `LayoutProvider` | — | Inject a precomputed layout. See [Injecting a layout](#injecting-a-layout). |
-| `layoutWorker` | `boolean \| number` | `300` | Where `setData` computes the layout. A number: in a Web Worker from that many top-level nodes (all layers together), on the main thread below. `true` always in a worker, `false` never. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
+| `layoutWorker` | `boolean \| number` | `false` | Opt in to laying out large graphs in a Web Worker. `true`: from 300 top-level nodes (all layers together); a number: your own threshold (`0` = always); `false`: always on the main thread, as in 0.3. With it on, `setData` returns before large data is drawn. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `hidden` | `string[]` | `[]` | Layer ids hidden at start. |
 | `expanded` | `string[]` | `[]` | Node ids expanded at start (their children are drawn). |
 | `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, and a limit per screen. `setLabels` changes it later. See [Labels](#labels). |
@@ -118,7 +118,7 @@ interface HeroInfo {
 
 | Method | Returns | Meaning |
 |---|---|---|
-| `setData(data: StrataData)` | `DataIssue[]` | Validates, drops broken items, lays out and draws. Returns the issues (empty when clean). Resets selection, focus and any plugin mode; keeps hidden layers and expanded nodes by id. Emits `hero`, `layers`, `expanded`. If the whole input is unusable (wrong `version`: an `error` without `id`, see `isFatal`), nothing changes: the view and `strata.data` stay as they were and only the issues are returned. An unusable injected layout adds a `layout-incomplete` warning. Large graphs are laid out in a Web Worker: the issues come back at once, the new data is drawn later (see [Large graphs](#large-graphs-layout-in-a-web-worker)). |
+| `setData(data: StrataData)` | `DataIssue[]` | Validates, drops broken items, lays out and draws. Returns the issues (empty when clean). Resets selection, focus and any plugin mode; keeps hidden layers and expanded nodes by id. Emits `hero`, `layers`, `expanded`. If the whole input is unusable (wrong `version`: an `error` without `id`, see `isFatal`), nothing changes: the view and `strata.data` stay as they were and only the issues are returned. An unusable injected layout adds a `layout-incomplete` warning. With `layoutWorker` on, large graphs are laid out in a Web Worker: the issues come back at once, the new data is drawn later (see [Large graphs](#large-graphs-layout-in-a-web-worker)). |
 | `ready()` | `Promise<void>` | Resolves once the data last passed to `setData` is drawn: at once when nothing is pending, else when the background layout is done (a newer `setData` replaces the pending one, and the promise waits for that). Also resolves on `dispose`. Never rejects. |
 
 ### Plugins
@@ -307,11 +307,13 @@ strata.setData(data)
 
 ### Large graphs: layout in a Web Worker
 
-The layout is the expensive part of `setData`: a few hundred milliseconds from about 300 nodes, seconds for ten thousand. From `layoutWorker` top-level nodes (default 300) `setData` computes it in a Web Worker, so the page keeps responding:
+The layout is the expensive part of `setData`: a few hundred milliseconds from about 300 nodes, seconds for ten thousand, during which the page does not respond. Opt in with `layoutWorker` (`true`: from 300 top-level nodes; a number: your own threshold) and `setData` computes it in a Web Worker instead. It is off by default because `setData` then returns before the data is drawn, which changes what the next line of your code sees:
 
 - `setData` validates and normalizes on the main thread and returns the issues at once (`layout-incomplete` included: the injected layout is checked first).
-- The previous picture stays (or nothing, the first time); calls made meanwhile apply to it. When the layout is done the new data is drawn in one step: `hero`, `layers`, `expanded`, then `layout` with `pending: false`, then `ready()` resolves.
-- A newer `setData` replaces a pending one (the worker is stopped). `dispose` stops it too.
+- The previous picture stays (or nothing, the first time). When the layout is done the new data is drawn in one step: `hero`, `layers`, `expanded`, then `layout` with `pending: false`, then `ready()` resolves.
+- **Await `ready()` before mode, path or camera calls** (`diff.show`, `audit.show`, `path.play`, `select`, `shot`, `focusLayer`…). Until then they act on the previous data, and a mode started meanwhile ends when the new data is drawn, like any mode on `setData`. `setView` is the exception: called while a layout is pending, it is kept and applied once the new data is drawn (several calls are merged, later fields win).
+- A newer `setData` replaces a pending one (the worker is stopped). `dispose` stops it too, and `ready()` resolves.
+- If the layout fails, the previous picture stays and `layout` comes with `pending: false` and `error`; `ready()` resolves (it never rejects).
 - Without `Worker` (tests, server rendering), with an injected layout, below the threshold, and when the worker cannot load (blocked by a Content Security Policy, a bundler that left the file out) the layout runs on the main thread. The result is the same; `layoutInfo.worker` says which happened.
 
 ```ts
@@ -320,8 +322,10 @@ interface LayoutInfo {
   worker: boolean    // the layout ran in a Web Worker
   nodes: number      // top-level nodes laid out, all layers together
   ms: number         // from setData until drawn; 0 while pending
+  error?: string     // the layout failed; the previous picture stays
 }
 
+const strata = new Strata(host, { layoutWorker: true })
 strata.setData(data)            // returns the issues at once
 await strata.ready()            // the new data is drawn
 strata.select('c:order')
@@ -349,7 +353,7 @@ const strata = new Strata(host, { layout: () => cached })
 strata.setData(data) // drawn at once, no layout computed
 ```
 
-An injected layout is checked against the data (`checkLayout`). When the data has changed since (a node the cached layout does not place), `setData` returns a `layout-incomplete` warning and computes the layout itself, in the worker for large graphs; regenerate the cache then. Pass `anchor` to `layoutStrata` if you set the `anchor` option.
+An injected layout is checked against the data (`checkLayout`). When the data has changed since (a node the cached layout does not place), `setData` returns a `layout-incomplete` warning and computes the layout itself (in the worker for large graphs when `layoutWorker` is on); regenerate the cache then. Pass `anchor` to `layoutStrata` if you set the `anchor` option.
 
 ## Other exports of `kgstrata`
 

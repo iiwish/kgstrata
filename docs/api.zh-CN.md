@@ -30,7 +30,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `secondaryScale` | `number` | `0.56` | 紧挨主角的那层相对主角的大小，夹在 0.2..1。更远的层每远一层再乘 0.72，不小于 0.24。 |
 | `anchor` | `string` | 映射最多的那层 | 布局的基准层（层的 id）：它自己按力导摆，别的层向它对齐。和 [headless.zh-CN.md](headless.zh-CN.md) 里的 `LayoutOptions.anchor`、`StrataLayout.anchor` 是同一个东西。 |
 | `layout` | `LayoutProvider` | — | 注入算好的布局，见[注入布局](#注入布局)。 |
-| `layoutWorker` | `boolean \| number` | `300` | `setData` 在哪儿算布局。数字：顶层节点（各层加起来）有这么多起在 Web Worker 里算，少于它在主线程算。`true` 总在 worker 里，`false` 总在主线程。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
+| `layoutWorker` | `boolean \| number` | `false` | 打开后大图的布局放到 Web Worker 里算。`true`：顶层节点（各层加起来）300 个起；数字：自己定门槛（`0` 是总在 worker 里）；`false`：总在主线程，和 0.3 一样。打开后，大图的 `setData` 在画上之前就返回。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `hidden` | `string[]` | `[]` | 一开始就隐藏的层。 |
 | `expanded` | `string[]` | `[]` | 一开始就展开的节点（子节点画出来）。 |
 | `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，和一屏的上限。之后用 `setLabels` 换。见[名字](#名字)。 |
@@ -118,7 +118,7 @@ interface HeroInfo {
 
 | 方法 | 返回 | 含义 |
 |---|---|---|
-| `setData(data: StrataData)` | `DataIssue[]` | 校验、丢掉有问题的项、布局、画出来。返回查出来的问题（没问题是空数组）。选中、聚焦、插件的模式都清掉；隐藏的层、展开的节点按 id 保留。发 `hero`、`layers`、`expanded`。整份数据用不了（契约版本不对：不带 id 的 error，见 `isFatal`）时什么都不换：画面和 `strata.data` 都是原来的，只返回问题。注入的布局用不了时多一条 `layout-incomplete`（warning）。大图的布局在 Web Worker 里算：问题马上返回，新数据稍后画上（见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)）。 |
+| `setData(data: StrataData)` | `DataIssue[]` | 校验、丢掉有问题的项、布局、画出来。返回查出来的问题（没问题是空数组）。选中、聚焦、插件的模式都清掉；隐藏的层、展开的节点按 id 保留。发 `hero`、`layers`、`expanded`。整份数据用不了（契约版本不对：不带 id 的 error，见 `isFatal`）时什么都不换：画面和 `strata.data` 都是原来的，只返回问题。注入的布局用不了时多一条 `layout-incomplete`（warning）。打开了 `layoutWorker` 时，大图的布局在 Web Worker 里算：问题马上返回，新数据稍后画上（见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)）。 |
 | `ready()` | `Promise<void>` | 最后一次交给 `setData` 的数据画上了就 resolve：没有在算的立刻 resolve，否则等后台布局算完（又来了新的 `setData` 就顶掉在算的那次，等新的）。`dispose` 时也 resolve。不会 reject。 |
 
 ### 插件
@@ -307,11 +307,13 @@ strata.setData(data)
 
 ### 大图：在 Web Worker 里布局
 
-`setData` 里最费时的是布局：三百来个节点起就要几百毫秒，一万个要好几秒。顶层节点有 `layoutWorker` 个（缺省 300）起，`setData` 把布局放到 Web Worker 里算，页面不卡：
+`setData` 里最费时的是布局：三百来个节点起就要几百毫秒，一万个要好几秒，这期间页面不响应。用 `layoutWorker` 打开（`true`：300 个顶层节点起；数字：自己定门槛），`setData` 就把布局放到 Web Worker 里算。缺省不打开，因为打开后 `setData` 在数据画上之前就返回，你下一行代码看到的东西就变了：
 
 - `setData` 在主线程上校验、整理，马上返回问题（`layout-incomplete` 也在里面：注入的布局先查过了）。
-- 前一张图留着（第一次就是空的），这期间的调用作用在它上面。布局算好了，新数据一步换上：发 `hero`、`layers`、`expanded`，再发 `pending: false` 的 `layout`，然后 `ready()` resolve。
-- 又来了新的 `setData`，就顶掉在算的那次（worker 停掉）。`dispose` 也停掉它。
+- 前一张图留着（第一次就是空的）。布局算好了，新数据一步换上：发 `hero`、`layers`、`expanded`，再发 `pending: false` 的 `layout`，然后 `ready()` resolve。
+- **模式、路径、镜头的调用先 `await ready()`**（`diff.show`、`audit.show`、`path.play`、`select`、`shot`、`focusLayer`……）。在那之前它们作用在前一份数据上，这期间开始的模式在新数据画上时结束（和任何 `setData` 时一样）。`setView` 例外：布局还在算时调它，会先存着，新数据画上以后再恢复（调了几次就合在一起，后来的字段盖前面的）。
+- 又来了新的 `setData`，就顶掉在算的那次（worker 停掉）。`dispose` 也停掉它，`ready()` 放开。
+- 布局失败了：前一张图留着，`layout` 带着 `pending: false` 和 `error`；`ready()` 照样 resolve（它不会 reject）。
 - 没有 `Worker`（测试、服务端渲染）、用了注入的布局、节点数不到门槛、worker 加载不了（内容安全策略不让、打包器没带上文件）时，在主线程算。结果一样；`layoutInfo.worker` 说明是哪种。
 
 ```ts
@@ -320,8 +322,10 @@ interface LayoutInfo {
   worker: boolean    // 布局是在 Web Worker 里算的
   nodes: number      // 布局的顶层节点数，各层加起来
   ms: number         // 从 setData 到画上用了多少毫秒；还在算时是 0
+  error?: string     // 布局失败了；前一张图留着
 }
 
+const strata = new Strata(host, { layoutWorker: true })
 strata.setData(data)            // 马上返回问题
 await strata.ready()            // 新数据画上了
 strata.select('c:order')
@@ -349,7 +353,7 @@ const strata = new Strata(host, { layout: () => cached })
 strata.setData(data) // 立刻画上，不算布局
 ```
 
-注入的布局会和数据对一遍（`checkLayout`）。数据后来变了（有缓存里没摆的节点），`setData` 返回一条 `layout-incomplete`，自己算布局（大图照样在 worker 里算）；这时重新生成缓存。用了 `anchor` 选项的话，`layoutStrata` 也传上 `anchor`。
+注入的布局会和数据对一遍（`checkLayout`）。数据后来变了（有缓存里没摆的节点），`setData` 返回一条 `layout-incomplete`，自己算布局（打开了 `layoutWorker` 时大图照样在 worker 里算）；这时重新生成缓存。用了 `anchor` 选项的话，`layoutStrata` 也传上 `anchor`。
 
 ## `kgstrata` 的其他导出
 
