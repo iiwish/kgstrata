@@ -65,7 +65,7 @@ export function Graph({ data }: { data: StrataData }) {
 | `onContextLost`、`onContextRestored` | `() => void` | `contextlost`、`contextrestored` |
 | `onLocale` | `(locale: Locale) => void` | `locale` |
 | `onTheme` | `(theme: Theme) => void` | `theme` |
-| `onLayout` | `(info: LayoutInfo) => void` | `layout`（大图的布局开始在 Web Worker 里算，或者新数据画上了） |
+| `onLayout` | `(info: LayoutInfo) => void` | `layout`（打开了 `options.layoutWorker` 时：大图的布局开始在 Web Worker 里算，或者新数据画上了） |
 
 事件回调和 `onIssues` 每次都现取，换了新函数不会重新订阅。`tick` 没有对应的 prop，用 `useStrataEvent(strata, 'tick', cb)`。
 
@@ -112,6 +112,8 @@ const PLUGINS = [pathPlugin()] as const
 | `'locale'` | `{ locale, messages }` | `strata.locale`、`strata.messages`，`locale` 事件 | `{ locale: 'en', messages: {} }` |
 | `'theme'` | `Theme \| null` | `strata.theme`，`theme` 事件 | `null` |
 | `'layout'` | `LayoutInfo \| null` | `strata.layoutInfo`，`layout` 事件：大图在 Web Worker 里布局时 `pending` 是 true（可以显示一句“正在布局…”） | `null` |
+
+`options={{ layoutWorker: true }}` 时，`onReady` 在大图画上之前就会调：在里面先 `await strata.ready()` 再开模式、放路径（`setView` 可以马上调，它等换上新数据再生效）。见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)。
 
 自己 `new Strata`、不用 `<StrataCanvas>` 时，用 `<StrataProvider strata plugins?>` 把实例交给 hooks 和面板。
 

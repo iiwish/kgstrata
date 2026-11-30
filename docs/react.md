@@ -65,7 +65,7 @@ The container comes with default rules, `position: relative; width: 100%; height
 | `onContextLost`, `onContextRestored` | `() => void` | `contextlost`, `contextrestored` |
 | `onLocale` | `(locale: Locale) => void` | `locale` |
 | `onTheme` | `(theme: Theme) => void` | `theme` |
-| `onLayout` | `(info: LayoutInfo) => void` | `layout` (the layout of a large graph started in a Web Worker, or the new data is drawn) |
+| `onLayout` | `(info: LayoutInfo) => void` | `layout` (with `options.layoutWorker`: the layout of a large graph started in a Web Worker, or the new data is drawn) |
 
 Event callbacks and `onIssues` are read fresh each time, so passing new functions does not resubscribe. There is no prop for `tick`; use `useStrataEvent(strata, 'tick', cb)`.
 
@@ -112,6 +112,8 @@ const PLUGINS = [pathPlugin()] as const
 | `'locale'` | `{ locale, messages }` | `strata.locale`, `strata.messages`, `locale` event | `{ locale: 'en', messages: {} }` |
 | `'theme'` | `Theme \| null` | `strata.theme`, `theme` event | `null` |
 | `'layout'` | `LayoutInfo \| null` | `strata.layoutInfo`, `layout` event: `pending` while a large graph is laid out in a Web Worker (show a "laying out…" note) | `null` |
+
+With `options={{ layoutWorker: true }}`, `onReady` runs before large data is drawn: start modes and paths after `await strata.ready()` there (`setView` may be called at once; it is applied after the swap). See [api.md](api.md#large-graphs-layout-in-a-web-worker).
 
 `<StrataProvider strata plugins?>` passes an instance to the hooks and panels when you create `Strata` yourself instead of using `<StrataCanvas>`.
 

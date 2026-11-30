@@ -60,12 +60,18 @@ export interface StrataOptions {
   /** Injects a precomputed layout (see `LayoutProvider`). Expanded children are still added on top of it with `placeChildren`. */
   layout?: LayoutProvider
   /**
-   * Where `setData` computes the layout. A number: in a Web Worker when the graph has at least that many
-   * top-level nodes (all layers together), on the main thread below. `true`: always in a worker; `false`:
-   * always on the main thread. Default `300` (about where the main-thread layout starts taking a few hundred milliseconds). Without `Worker` (tests, server rendering), when an injected
-   * layout is used, or when the worker cannot start, the layout runs on the main thread. While a worker
-   * computes, the previous picture stays and `setData` has already returned; the `layout` event and
-   * `strata.ready()` say when the new data is drawn.
+   * Opt in to computing `setData`'s layout in a Web Worker, so large graphs do not freeze the page.
+   * `true`: in a worker from 300 top-level nodes (all layers together; about where the main-thread layout
+   * takes a few hundred milliseconds), on the main thread below. A number: your own threshold (`0` =
+   * always). Default `false`: always on the main thread, `setData` draws before it returns.
+   *
+   * With a worker, `setData` returns before the new data is drawn: the previous picture stays, and
+   * `strata.ready()` / the `layout` event say when it is drawn. Await `ready()` before mode, path or
+   * camera calls (`diff.show`, `audit.show`, `path.play`, `select`, `shot`): until then they act on the
+   * previous data, and a mode started meanwhile ends when the new data is drawn. `setView` is the
+   * exception: called while a layout is pending, it is applied once the new data is drawn.
+   * Without `Worker` (tests, server rendering), with an injected layout, or when the worker cannot
+   * start, the layout runs on the main thread.
    */
   layoutWorker?: boolean | number
   /** Layer ids hidden at start. Change them later with `setLayerVisible`. */
@@ -134,8 +140,10 @@ export interface LayoutInfo {
   worker: boolean
   /** Top-level nodes laid out, all layers together. */
   nodes: number
-  /** Milliseconds from `setData` until drawn; `0` while pending. */
+  /** Milliseconds from `setData` until drawn (or until it failed); `0` while pending. */
   ms: number
+  /** Set when the layout failed (also on the main-thread fallback): the new data was not drawn and the previous picture stays. */
+  error?: string
 }
 
 /** One layer, as the `layers` event and `strata.layers` give it. */

@@ -84,7 +84,7 @@ export async function run(diffOptions, worker = true) {
   try {
     const errors = validate(after).filter((i) => i.level === 'error')
     if (errors.length) throw new Error('validate: ' + errors.map((i) => i.code).join(','))
-    const strata = new Strata(document.getElementById('app'), { hero: 'onto', layoutWorker: true })
+    const strata = new Strata(document.getElementById('app'), { hero: 'onto', layoutWorker: 0 })
     const path = strata.use(pathPlugin())
     const audit = strata.use(auditPlugin())
     const diff = strata.use(diffPlugin(diffOptions))
@@ -223,7 +223,7 @@ import { after, before } from '../src/data.js'
 
 const PLUGINS = [pathPlugin(), diffPlugin()]
 // 小图也放到 worker 里算：验的是打包器把 worker 文件带上了
-const OPTIONS = { hero: 'onto', layoutWorker: true }
+const OPTIONS = { hero: 'onto', layoutWorker: 0 }
 
 export function Viewer() {
   const onReady = useCallback((strata, [path, diff]) => {

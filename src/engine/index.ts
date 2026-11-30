@@ -48,6 +48,8 @@ export class Strata {
   private job = 0
   private pending = false
   private lastLayout: LayoutInfo | null = null
+  // 后台布局算的时候调的 setView，换上新数据后再恢复
+  private queuedView: Partial<StrataView> | null = null
   private waiters: (() => void)[] = []
   // 面板挡住的四边（setInset）
   private _inset: Required<Inset> = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -229,10 +231,11 @@ export class Strata {
    * nothing changes: the view and `data` stay as they were. An unusable injected layout adds a
    * `'layout-incomplete'` warning and the layout is computed instead.
    *
-   * Large graphs (see `StrataOptions.layoutWorker`) are laid out in a Web Worker: `setData` returns the
-   * issues at once, the previous picture stays until the layout is done, then the new data is drawn in
-   * one step (`layout` event with `pending: false`, `ready()` resolves). Calls made meanwhile apply to
-   * the picture drawn now. A newer `setData` replaces a pending one.
+   * With `StrataOptions.layoutWorker` on, large graphs are laid out in a Web Worker: `setData` returns
+   * the issues at once, the previous picture stays until the layout is done, then the new data is drawn
+   * in one step (`layout` event with `pending: false`, `ready()` resolves). Await `ready()` before mode,
+   * path or camera calls; `setView` called meanwhile is applied after the swap. A newer `setData`
+   * replaces a pending one. If the layout fails, the previous picture stays and the `layout` event has `error`.
    */
   setData(input: StrataData): DataIssue[] {
     const c = this.core
@@ -248,6 +251,7 @@ export class Strata {
     const given = injectedLayout(c, collapsed, issues)
     if (given || !wantsWorker(c, collapsed) || !this.background.available) {
       this.show(input, normal, collapsed, given ?? layoutStrata(collapsed, layoutDefaults(c, collapsed)))
+      this.applyQueuedView()
       this.settle({ pending: false, worker: false, nodes, ms: performance.now() - t0 })
       return issues
     }
@@ -263,7 +267,7 @@ export class Strata {
       .then(
         (layout) => ({ layout, worker: true }),
         // worker 出了问题（起不来、拷不过去）：改在主线程算，结果一样
-        (err) => (err instanceof LayoutCancelled ? null : { layout: local(), worker: false }),
+        (err) => (err instanceof LayoutCancelled || c.disposed || job !== this.job ? null : { layout: local(), worker: false }),
       )
       .then((r) => {
         if (!r || job !== this.job || c.disposed) return
@@ -272,11 +276,14 @@ export class Strata {
         const same = now.palette === opts.palette && now.locale === opts.locale && now.nodeStyles === opts.nodeStyles
         const n = same ? normal : normalize(input, now).data
         this.show(input, n, n === normal ? collapsed : project(n), r.layout)
+        this.applyQueuedView()
         this.settle({ pending: false, worker: r.worker, nodes, ms: performance.now() - t0 })
       })
       .catch((err) => {
-        // 主线程上也算不出来（或者换上去时出错）：不吞掉，但等着的不能一直等
-        if (job === this.job) this.settle(null)
+        // 主线程上也算不出来（或者换上去时出错）：前一张图留着；发一条带 error 的 layout，等着的放开
+        if (job !== this.job || c.disposed) return
+        this.queuedView = null
+        this.settle({ pending: false, worker: true, nodes, ms: performance.now() - t0, error: err instanceof Error ? err.message : String(err) })
         console.error(err)
       })
     return issues
@@ -311,6 +318,13 @@ export class Strata {
     emit(c, 'expanded', this.expanded)
   }
 
+  // 等着的时候调的 setView：新数据画上了，照它恢复
+  private applyQueuedView() {
+    const view = this.queuedView
+    this.queuedView = null
+    if (view) applyView(view, this.viewTarget)
+  }
+
   // 这次 setData 画上了（info 为 null：没画上，出错了）：放开等着的 ready()，发 layout 事件
   private settle(info: LayoutInfo | null) {
     this.pending = false
@@ -318,7 +332,7 @@ export class Strata {
     if (info) {
       this.lastLayout = info
       emit(this.core, 'layout', { ...info })
-    } else if (this.lastLayout?.pending) this.lastLayout = null
+    } else if (this.lastLayout?.pending) this.lastLayout = { ...this.lastLayout, pending: false, error: 'disposed' }
     for (const w of waiters) w()
   }
 
@@ -361,9 +375,15 @@ export class Strata {
     return readView(this.core, this.plugins.views.read())
   }
 
-  /** Restores a view state. Every field is optional; layers and nodes that no longer exist are skipped. Emits `hero` and `layers`. */
+  /**
+   * Restores a view state. Every field is optional; layers and nodes that no longer exist are skipped. Emits `hero` and `layers`.
+   * Called while a background layout is pending (`layoutInfo.pending`), it is applied once the new data is drawn.
+   */
   setView(view: Partial<StrataView>) {
-    if (!this.core.disposed) applyView(view, this.viewTarget)
+    if (this.core.disposed) return
+    // 后台布局还在算：等新数据画上再恢复（几次合在一起，后来的字段盖前面的）
+    if (this.pending) this.queuedView = { ...this.queuedView, ...view }
+    else applyView(view, this.viewTarget)
   }
 
   /** Each layer, whether it is visible, and its number of top-level nodes. */

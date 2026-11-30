@@ -200,7 +200,7 @@ describe('Strata.setData：大图在后台布局', () => {
   }
 
   it('setData 马上返回问题；算的时候什么都不换，算好了一步换上，再发 layout、放开 ready()', async () => {
-    const s = new Strata(host, { layoutWorker: true })
+    const s = new Strata(host, { layoutWorker: 0 })
     const { seen, order } = watch(s)
     const d = small(3)
     const issues = s.setData(d)
@@ -229,7 +229,7 @@ describe('Strata.setData：大图在后台布局', () => {
   })
 
   it('新的 setData 顶掉还在算的：停掉旧 worker，只画最后那份；ready() 等到它', async () => {
-    const s = new Strata(host, { layoutWorker: true })
+    const s = new Strata(host, { layoutWorker: 0 })
     const { order } = watch(s)
     s.setData(small(2))
     const waiting = s.ready()
@@ -260,7 +260,7 @@ describe('Strata.setData：大图在后台布局', () => {
 
   it('worker 起不来：改在主线程算，照样画上（worker: false）；以后都同步', async () => {
     FakeWorker.failNext = true
-    const s = new Strata(host, { layoutWorker: true })
+    const s = new Strata(host, { layoutWorker: 0 })
     const { seen } = watch(s)
     const d = small(3)
     s.setData(d)
@@ -274,16 +274,83 @@ describe('Strata.setData：大图在后台布局', () => {
     s.dispose()
   })
 
-  it('缺省：小图同步画（setData 返回前就画上了），大图才用 worker', async () => {
+  it('缺省不用 worker：再大的图也和 0.3 一样，setData 返回前就画上了', async () => {
     const s = new Strata(host)
     const { seen } = watch(s)
-    s.setData(small(3))
+    const d = stress(300)
+    s.setData(d)
     expect(seen).toEqual([expect.objectContaining({ pending: false, worker: false })])
+    expect(s.data).toBe(d)
     expect(setBases()).toBe(1)
+    expect(FakeWorker.made).toHaveLength(0)
     await expect(s.ready()).resolves.toBeUndefined()
-    s.setData(stress(300))
-    expect(s.layoutInfo!.pending).toBe(true)
     s.dispose()
+  })
+
+  it('layoutWorker: true：300 个顶层节点起才用 worker；数字是自己定的门槛', () => {
+    const on = new Strata(host, { layoutWorker: true })
+    on.setData(small(3))
+    expect(on.layoutInfo).toMatchObject({ pending: false, worker: false })
+    on.setData(stress(300))
+    expect(on.layoutInfo!.pending).toBe(true)
+    on.dispose()
+    const custom = new Strata(host, { layoutWorker: 10 })
+    custom.setData(small(3))
+    expect(custom.layoutInfo!.pending).toBe(true)
+    custom.dispose()
+  })
+
+  it('算的时候调的 setView 等新数据画上再恢复（几次合在一起）；不在算时照旧马上生效', async () => {
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(small(3))
+    s.setView({ selected: 'c:order' })
+    s.setView({ spread: 1.7 })
+    expect(s.selected).toBe(null)
+    await flush()
+    expect(s.selected).toBe('c:order')
+    expect(s.spread).toBe(1.7)
+    s.setView({ selected: null })
+    expect(s.selected).toBe(null)
+    s.dispose()
+  })
+
+  it('布局失败：前一张图留着，发一条 pending: false 带 error 的 layout，ready() 放开', async () => {
+    const s = new Strata(host, { layoutWorker: 0 })
+    const first = small(2)
+    s.setData(first)
+    await flush()
+    const { seen } = watch(s)
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // worker 起不来，主线程上的备用也失败
+    FakeWorker.failNext = true
+    ;(s as unknown as { background: { broken: boolean; worker: unknown } }).background.worker = null
+    const strata = await import('../src/layout/strata')
+    const spy = vi.spyOn(strata, 'layoutStrata').mockImplementation(() => {
+      throw new Error('boom')
+    })
+    s.setData(small(3))
+    const waiting = s.ready()
+    await flush()
+    await waiting
+    spy.mockRestore()
+    err.mockRestore()
+    expect(s.data).toBe(first)
+    expect(seen.at(-1)).toMatchObject({ pending: false, error: 'boom' })
+    expect(s.layoutInfo).toMatchObject({ pending: false, error: 'boom' })
+    s.dispose()
+  })
+
+  it('worker 失败时实例已经销毁：不在主线程补算', async () => {
+    FakeWorker.failNext = true
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(small(3))
+    const strata = await import('../src/layout/strata')
+    const spy = vi.spyOn(strata, 'layoutStrata')
+    // 失败的消息排在队里，先销毁再投出去
+    ;(s as unknown as { core: { disposed: boolean } }).core.disposed = true
+    await flush()
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 
   it('layoutWorker: false、没有 Worker、注入的布局：都同步', () => {
@@ -293,21 +360,21 @@ describe('Strata.setData：大图在后台布局', () => {
     off.dispose()
 
     const given = layoutStrata(collapsedOf(small(3)), { radius: 26 })
-    const injected = new Strata(host, { layoutWorker: true, layout: () => given })
+    const injected = new Strata(host, { layoutWorker: 0, layout: () => given })
     injected.setData(small(3))
     expect(injected.layoutInfo).toMatchObject({ pending: false, worker: false })
     expect(baseLayoutOf(injected)).toBe(given)
     injected.dispose()
 
     vi.stubGlobal('Worker', undefined)
-    const none = new Strata(host, { layoutWorker: true })
+    const none = new Strata(host, { layoutWorker: 0 })
     none.setData(small(3))
     expect(none.layoutInfo).toMatchObject({ pending: false, worker: false })
     none.dispose()
   })
 
   it('算的时候换了主题：换上时组的颜色按新色板', async () => {
-    const s = new Strata(host, { layoutWorker: true })
+    const s = new Strata(host, { layoutWorker: 0 })
     s.setData(small(3))
     s.setTheme({ palette: ['#123456'] })
     await flush()
@@ -327,7 +394,7 @@ describe('Strata.setData：大图在后台布局', () => {
   })
 
   it('dispose：停掉 worker，ready() 放开', async () => {
-    const s = new Strata(host, { layoutWorker: true })
+    const s = new Strata(host, { layoutWorker: 0 })
     s.setData(small(3))
     const waiting = s.ready()
     s.dispose()

@@ -82,7 +82,7 @@ layout.groups     // 基准层那个分组维度里每个组的扇区
 
 ## 预先算好布局，交给 `Strata`
 
-布局是确定的，但几千个节点时并不便宜。`Strata` 已经会把大图的布局放到 Web Worker 里算（见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)），页面不卡；连等都不想等，就算一次（服务端、构建时），存下来，再注入：
+布局是确定的，但几千个节点时并不便宜。`Strata` 可以把大图的布局放到 Web Worker 里算（`layoutWorker` 选项，见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)），页面不卡；连等都不想等，就算一次（服务端、构建时），存下来，再注入：
 
 ```ts
 // 服务端或者构建时

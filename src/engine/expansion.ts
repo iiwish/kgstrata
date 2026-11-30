@@ -110,14 +110,13 @@ export function injectedLayout(c: Core, data: Resolved, issues?: DataIssue[]): S
 /** 顶层节点数（各层加起来）：够不够放到 worker 里算按它 */
 export const nodeCount = (data: Resolved) => data.layers.reduce((n, l) => n + l.nodes.length, 0)
 
-/** 布局缺省多少个顶层节点起放到 worker 里算（StrataOptions.layoutWorker） */
+/** layoutWorker: true 时多少个顶层节点起放到 worker 里算 */
 export const LAYOUT_WORKER_MIN = 300
 
 /** 按选项，这张图的布局要不要放到 worker 里算（环境有没有 worker 另看） */
 export function wantsWorker(c: Core, data: Resolved): boolean {
+  // 要自己打开（不写和 0.3 一样同步）：true 按缺省门槛，数字是自己定的门槛
   const o = c.options.layoutWorker
-  if (o === false) return false
-  if (o === true) return true
-  const min = typeof o === 'number' && Number.isFinite(o) ? o : LAYOUT_WORKER_MIN
+  const min = o === true ? LAYOUT_WORKER_MIN : typeof o === 'number' && !Number.isNaN(o) ? o : Infinity
   return nodeCount(data) >= min
 }
