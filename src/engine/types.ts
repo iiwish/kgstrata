@@ -79,6 +79,12 @@ export interface StrataOptions {
   /** Node ids expanded at start (their children are drawn). Change them later with `setExpanded` / `expand`. */
   expanded?: string[]
   /**
+   * Most children an expanded node draws (fields of a wide table). Children that carry a relation are
+   * always drawn; those without fill up to this number in data order, and the rest stay folded (the
+   * last row says how many). Default 40; `Infinity` draws all.
+   */
+  childLimit?: number
+  /**
    * Per-layer hero weight 0..1 (layer id → weight), instead of a single `hero`. `1` is full size and
    * brightness, `0` a supporting layer; `0.5` on two layers makes them the same size. Layers not listed count as 0.
    */

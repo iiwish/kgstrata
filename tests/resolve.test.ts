@@ -250,6 +250,34 @@ describe('normalize / project：整理和上卷分开', () => {
     expect(r.folded).toEqual({})
   })
 
+  it('孩子超过 childLimit：带关系的都画，不带的按数据顺序补到上限，其余收着、记在 more 上', () => {
+    const d = sample()
+    for (let i = 0; i < 6; i++) d.nodes.push({ id: `t_ent.x${i}`, layer: 'table', label: `x${i}`, parent: 't_ent' })
+    // t_ent 有 8 个字段：id、name 带关系，x0..x5 不带
+    const n = normalize(d).data
+    const r = project(n, ['t_ent'], { childLimit: 4 })
+    const table = r.layers[1]
+    expect(table.nodes.filter((x) => x.parent === 't_ent').map((x) => x.id)).toEqual(['t_ent.id', 't_ent.name', 't_ent.x0', 't_ent.x1'])
+    expect(table.nodes[0]).toMatchObject({ id: 't_ent', more: 4, folds: ['t_ent.x2', 't_ent.x3', 't_ent.x4', 't_ent.x5'] })
+    expect(r.folded!['t_ent.x5']).toBe('t_ent')
+    // 带关系的比上限还多：照样都画，不带的一个不画
+    expect(project(n, ['t_ent'], { childLimit: 1 }).layers[1].nodes.filter((x) => x.parent === 't_ent').map((x) => x.id)).toEqual(['t_ent.id', 't_ent.name'])
+    // 默认 40：8 个都画，没有 more
+    const all = project(n, ['t_ent'])
+    expect(all.layers[1].nodes.filter((x) => x.parent === 't_ent')).toHaveLength(8)
+    expect(all.layers[1].nodes[0].more).toBeUndefined()
+    expect(project(n, ['t_ent'], { childLimit: Infinity }).layers[1].nodes.filter((x) => x.parent === 't_ent')).toHaveLength(8)
+  })
+
+  it('子孙带关系也算带关系', () => {
+    const d = sample()
+    d.nodes.push({ id: 't_ent.deep', layer: 'table', label: 'deep', parent: 't_ent' }, { id: 't_ent.deep.k', layer: 'table', label: 'k', parent: 't_ent.deep' }, { id: 't_ent.plain', layer: 'table', label: 'plain', parent: 't_ent' })
+    d.relations.push({ source: 'ent', target: 't_ent.deep.k', type: '落地' })
+    const r = project(normalize(d).data, ['t_ent'], { childLimit: 3 })
+    expect(r.layers[1].nodes.filter((x) => x.parent === 't_ent').map((x) => x.id)).toEqual(['t_ent.id', 't_ent.name', 't_ent.deep'])
+    expect(r.layers[1].nodes[0].more).toBe(1)
+  })
+
   it('父节点没画出来的，展开了也不画：要一层一层展开', () => {
     const d = sample()
     d.nodes.push({ id: 't_ent.id.pk', layer: 'table', label: 'pk', parent: 't_ent.id' })

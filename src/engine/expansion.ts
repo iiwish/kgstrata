@@ -4,7 +4,7 @@
 import { layoutStrata, placeChildren } from '../layout/index.js'
 import { checkLayout } from '../layout-io.js'
 import { buildModel } from '../model.js'
-import { project } from '../resolve.js'
+import { CHILD_LIMIT, project } from '../resolve.js'
 import { Styler } from '../styler.js'
 import type { DataIssue, LayoutOptions, Normalized, Resolved, StrataLayout } from '../types.js'
 import type { Core } from './core.js'
@@ -24,8 +24,12 @@ export class Expansion {
   collapsed: Resolved | null = null
   baseLayout: StrataLayout | null = null
 
-  constructor(initial: Iterable<string> = []) {
+  /** Most children drawn per expanded node (`StrataOptions.childLimit`) */
+  childLimit: number
+
+  constructor(initial: Iterable<string> = [], childLimit = CHILD_LIMIT) {
     this.ids = new Set(initial)
+    this.childLimit = childLimit
   }
 
   /** 换了数据：收起时的图（project(normal)）和它的布局都是调用方算好的（布局可能是在 worker 里算的） */
@@ -69,7 +73,7 @@ export class Expansion {
     if (!this.normal || !this.collapsed || !this.baseLayout) return null
     const open = this.expanded
     if (open.length === 0) return { data: this.collapsed, layout: this.baseLayout }
-    const data = project(this.normal, open)
+    const data = project(this.normal, open, { childLimit: this.childLimit })
     return { data, layout: placeChildren(this.baseLayout, data) }
   }
 }

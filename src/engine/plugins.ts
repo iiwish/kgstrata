@@ -209,6 +209,9 @@ export class PluginHost {
       get expanded() {
         return c.expansion.ids
       },
+      get childLimit() {
+        return c.expansion.childLimit
+      },
       indexOf: (id) => indexOf(c, id),
       normalize: (input) => normalize(input, normalizeOptions(c)).data,
       layoutOf: (data) => layoutOf(c, data),

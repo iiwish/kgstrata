@@ -22,7 +22,7 @@ npm install kgstrata
 |---|---|
 | `validate(data, { locale? })` | List of `DataIssue`. Never throws. See [data.md](data.md#validation). |
 | `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`. Drops broken items, fills defaults, keeps everything else (children and their relations included). Names given per language are picked in `locale` (default `'en'`), so `Normalized` and `Resolved` hold plain strings; see [data.md](data.md#names-in-several-languages). |
-| `project(normalized, expanded?)` | `Resolved`: the graph to draw for a set of expanded node ids. Folds children into ancestors and rolls up their relations. |
+| `project(normalized, expanded?, opts?)` | `Resolved`: the graph to draw for a set of expanded node ids. Folds children into ancestors and rolls up their relations. `opts.childLimit` (default `CHILD_LIMIT`, 40): children without relations beyond it stay folded, counted in the parent's `more`. |
 | `resolve(data, opts?)` | `normalize` + `project` with everything collapsed: `{ resolved, issues }`. |
 | `relationId(relation)` | The id a relation gets when it has none: `source\|type\|target`. |
 | `DEFAULT_NODE_STYLES` | Built-in `type` → shape table. |
@@ -154,7 +154,7 @@ function toSvg(data: StrataData, layerGap = 70): string {
 
 Labels, ids and colors are whatever the data says. Escape them, as `esc` does above, before you put them into SVG or HTML: an unescaped label such as `</title><script>…</script>` would run when the SVG is inlined into a page or opened on its own.
 
-Expanded children: `project(normalize(data).data, ['tbl:company'])` gives the graph with that table open, and `placeChildren(collapsedLayout, projected)` adds the field positions to the collapsed layout.
+Expanded children: `project(normalize(data).data, ['tbl:company'])` gives the graph with that table open, and `placeChildren(collapsedLayout, projected)` adds the field positions to the collapsed layout, as a card next to each expanded table.
 
 ## Audit the mappings
 

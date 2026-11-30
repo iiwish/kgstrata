@@ -70,7 +70,7 @@ export class Strata {
       events: new Emitter<StrataEvents>(),
       options,
       hidden: new HiddenLayers(options.hidden),
-      expansion: new Expansion(options.expanded),
+      expansion: new Expansion(options.expanded, options.childLimit),
       reducedMotion: this.reducedMotion,
       state: { hover: -1, selected: -1, focusLayer: null, stage: null, spot: null, group: -1, time: 0 },
       model: null,

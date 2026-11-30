@@ -177,7 +177,6 @@ Not done yet:
 
 - Paths side by side: the ontology path above, the matching join path below.
 - A light theme. Only the dark theme exists; all its colours can be overridden.
-- Expanded fields are a first version: a small ring around the table that gets crowded, with overlapping labels, when a table has many fields.
 
 ## Contributing
 

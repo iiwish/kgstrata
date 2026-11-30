@@ -169,6 +169,8 @@ export interface StrataContext {
   readonly hidden: ReadonlySet<number>
   /** Expanded node ids, as given (including nodes without children). */
   readonly expanded: ReadonlySet<string>
+  /** Most children drawn per expanded node (`StrataOptions.childLimit`); pass it to `project`. */
+  readonly childLimit: number
   /** A node's index in the normal view; a folded child counts as its drawn ancestor. `-1` if absent. */
   indexOf(id: string): number
   /** Normalizes data with the engine's options (`nodeStyles`), dropping what has issues. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layoutStrata, placeChildren, unionData } from '../src/layout'
+import { cardCorner, childSections } from '../src/layout/children'
 import { checkLayout, layoutFromJSON, layoutToJSON } from '../src/layout-io'
 // 布局吃的是解析后的数据（内部结构）：这里的样例直接手写成那个样子
 import type { Resolved, ResolvedEdge, ResolvedLink, ResolvedNode, StrataLayout } from '../src/types'
@@ -474,17 +475,57 @@ describe('placeChildren：展开出来的子节点', () => {
     expect(lay.blocks).toBe(base.blocks)
   })
 
-  it('子节点围着父节点一圈：等距、不重叠、深度 1，跟着父节点的层、组和对应块', () => {
+  it('子节点排成一张卡片：一列往下、不重叠、深度 1，跟着父节点的层和对应块', () => {
     const t1 = lay.nodes.get('T1')!
     const kids = ['T1.a', 'T1.b', 'T1.c'].map((id) => lay.nodes.get(id)!)
-    const d = kids.map((k) => Math.hypot(k.x - t1.x, k.z - t1.z))
-    for (const v of d) expect(v).toBeCloseTo(d[0], 9)
-    expect(d[0]).toBeGreaterThan(t1.r + kids[0].r)
+    // 三个字段一列：x 一样，z 等距往下
+    for (const k of kids) expect(k.x).toBeCloseTo(kids[0].x, 9)
+    expect(kids[1].z - kids[0].z).toBeGreaterThan(0)
+    expect(kids[2].z - kids[1].z).toBeCloseTo(kids[1].z - kids[0].z, 9)
     for (const k of kids) {
-      expect(k).toMatchObject({ layer: 1, depth: 1, group: t1.group, blocks: t1.blocks })
+      expect(k).toMatchObject({ layer: 1, depth: 1, blocks: t1.blocks })
       expect(k.r).toBeLessThan(t1.r)
+      expect(Math.hypot(k.x - t1.x, k.z - t1.z)).toBeGreaterThan(t1.r + k.r)
     }
     for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.hypot(kids[i].x - kids[j].x, kids[i].z - kids[j].z)).toBeGreaterThan(kids[i].r + kids[j].r)
+  })
+
+  it('卡片不压在别的顶层节点上（周围有空的时候）', () => {
+    const kids = ['T1.a', 'T1.b', 'T1.c'].map((id) => lay.nodes.get(id)!)
+    for (const [id, p] of base.nodes) {
+      if (p.layer !== 1 || id === 'T1') continue
+      for (const k of kids) expect(Math.hypot(k.x - p.x, k.z - p.z)).toBeGreaterThan(p.r + k.r)
+    }
+  })
+
+  it('颜色：映射出去的字段取它映射到的那个节点的组，没有关系的字段没有组', () => {
+    const gA = lay.nodes.get('A')!.group
+    expect(lay.nodes.get('T1.a')!.group).toBe(gA)
+    expect(lay.nodes.get('T1.b')!.group).toBe(gA)
+    expect(lay.nodes.get('T1.c')!.group).toBe(-1)
+  })
+
+  it('再展开一个节点，先展开的那张卡片不动', () => {
+    const two = structuredClone(open)
+    two.layers[1].nodes.push({ id: 'T5.x', label: 'x', parent: 'T5' }, { id: 'T5.y', label: 'y', parent: 'T5' })
+    const l2 = placeChildren(base, two)
+    for (const id of ['T1.a', 'T1.b', 'T1.c']) expect(l2.nodes.get(id)).toEqual(lay.nodes.get(id))
+  })
+
+  it('字段多：一列不超过 20 行，卡片接近方形', () => {
+    const wide = twoGraphs()
+    for (let i = 0; i < 100; i++) wide.layers[1].nodes.push({ id: `T1.f${i}`, label: `field_${i}`, parent: 'T1' })
+    const l = placeChildren(base, wide)
+    const kids = wide.layers[1].nodes.filter((n) => n.parent === 'T1').map((n) => l.nodes.get(n.id)!)
+    const columns = new Map<string, number>()
+    for (const k of kids) columns.set(k.x.toFixed(6), (columns.get(k.x.toFixed(6)) ?? 0) + 1)
+    expect(Math.max(...columns.values())).toBeLessThanOrEqual(20)
+    const xs = kids.map((k) => k.x)
+    const zs = kids.map((k) => k.z)
+    const w = Math.max(...xs) - Math.min(...xs)
+    const h = Math.max(...zs) - Math.min(...zs)
+    expect(w / h).toBeGreaterThan(0.5)
+    expect(w / h).toBeLessThan(2)
   })
 
   it('连到子节点上的映射，归类跟着收起时上卷的那条', () => {
@@ -520,6 +561,40 @@ describe('placeChildren：展开出来的子节点', () => {
     const direct = layoutStrata(open)
     expect(direct.nodes.get('T1.a')!.depth).toBe(1)
     expect(direct.nodes.size).toBe(base.nodes.size + 3)
+  })
+})
+
+describe('childSections：卡片上的顺序', () => {
+  it('映射出去的按目标分段（字段多的段在前），再是外键，再是其余；段内按数据顺序', () => {
+    const d = twoGraphs()
+    const kids: ResolvedNode[] = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'].map((id) => ({ id: `T1.${id}`, label: id, parent: 'T1' }))
+    d.layers[1].nodes.push(...kids)
+    d.links.push(K('B', 'T1.k2', '落地'), K('A', 'T1.k3', '落地'), K('A', 'T1.k5', '落地'), K('B', 'T1.k5', '落地'))
+    // k4 是外键（连到别的表）；k6 连着同一张表的字段，不算外键
+    d.layers[1].edges!.push(E('T1.k4', 'T2'), E('T1.k6', 'T1.k1'))
+    const top = (id: string) => id.split('.')[0]
+    const s = childSections(kids, d, top)
+    // A 有 k3、k5 两个（k5 也映射到 B，归到字段多的 A）；B 只剩 k2
+    expect(s.mapped).toEqual([
+      { target: 'A', ids: ['T1.k3', 'T1.k5'] },
+      { target: 'B', ids: ['T1.k2'] },
+    ])
+    expect(s.keys).toEqual(['T1.k4'])
+    expect(s.rest).toEqual(['T1.k1', 'T1.k6'])
+  })
+})
+
+describe('cardCorner：卡片放在哪一边', () => {
+  it('没有别的节点：背向盘心', () => {
+    const c = cardCorner(10, 0, 0.5, 4, 2, [])
+    expect(c.x).toBeGreaterThan(10)
+    expect(c.z).toBeCloseTo(-1, 9)
+  })
+  it('背向盘心那边有节点：换一边', () => {
+    const c = cardCorner(10, 0, 0.5, 4, 2, [{ x: 13, z: 0, r: 0.5 }])
+    const inside = (x: number, z: number) => x >= c.x && x <= c.x + 4 && z >= c.z && z <= c.z + 2
+    expect(inside(13, 0)).toBe(false)
+    expect(Math.hypot(c.x + 2 - 10, c.z + 1)).toBeGreaterThan(0.5)
   })
 })
 

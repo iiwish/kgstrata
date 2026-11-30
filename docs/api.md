@@ -34,6 +34,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `hidden` | `string[]` | `[]` | Layer ids hidden at start. |
 | `expanded` | `string[]` | `[]` | Node ids expanded at start (their children are drawn). |
 | `colorBy` | `Record<string, string>` | each layer's own grouping | Colour a layer by another grouping than the one it is laid out by (layer id → grouping id); positions stay. `setColorBy` changes it later. See [Colouring by another grouping](#colouring-by-another-grouping). |
+| `childLimit` | `number` | `40` | Most children an expanded node draws. Children with a relation are always drawn; those without fill up to the limit in data order and the rest stay folded (the parent's name ends with `+N`). `Infinity` draws all. See [data.md](data.md#containment-and-roll-up). |
 | `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, a limit per screen and the widest name. `setLabels` changes it later. See [Labels](#labels). |
 | `nodeStyles` | `Record<string, NodeStyle>` | built-ins | Node `type` → `{ shape?, mono?, childNoun? }`. Merged over `DEFAULT_NODE_STYLES`. See [data.md](data.md#nodes-nodespec). |
 | `locale` | `Locale` (`string`) | `'en'` | Language of issue messages, error messages, panel and plugin text. Built in: `'en'`, `'zh-CN'`; others need `registerLocale` first. Codes do not change. `setLocale` changes it later. |

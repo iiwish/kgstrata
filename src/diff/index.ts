@@ -239,8 +239,8 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
     // 布局用两版都收起时的合集：展开、收起不让图重新洗牌。对比用现在展开的样子
     const flat = unionData(project(nb), project(na))
     const open = ctx.expanded
-    const b = project(nb, open)
-    const a = project(na, open)
+    const b = project(nb, open, { childLimit: ctx.childLimit })
+    const a = project(na, open, { childLimit: ctx.childLimit })
     const union = unionData(b, a)
     const layout = placeChildren(ctx.layoutOf(flat), union)
     const model = buildModel(union, layout, ctx.theme)

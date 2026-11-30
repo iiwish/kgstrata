@@ -22,7 +22,7 @@ npm install kgstrata
 |---|---|
 | `validate(data, { locale? })` | 返回 `DataIssue` 列表，不抛异常。见 [data.zh-CN.md](data.zh-CN.md#校验)。 |
 | `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`。丢掉有问题的项、补齐缺省，别的都留着（子节点和它们的关系也在）。按语言给的名字按 `locale`（缺省 `'en'`）挑，`Normalized`、`Resolved` 里都是字符串；见 [data.zh-CN.md](data.zh-CN.md#多种语言的名字)。 |
-| `project(normalized, expanded?)` | `Resolved`：按展开了哪些节点生成要画的图。子节点收进祖先，关系上卷。 |
+| `project(normalized, expanded?, opts?)` | `Resolved`：按展开了哪些节点生成要画的图。子节点收进祖先，关系上卷。`opts.childLimit`（缺省 `CHILD_LIMIT`，40）：超过它的不带关系的子节点仍收着，个数记在父节点的 `more` 上。 |
 | `resolve(data, opts?)` | `normalize` 加上全部收起的 `project`：`{ resolved, issues }`。 |
 | `relationId(relation)` | 关系没写 id 时得到的 id：`source\|type\|target`。 |
 | `DEFAULT_NODE_STYLES` | 内置的 `type` → 形状表。 |
@@ -154,7 +154,7 @@ function toSvg(data: StrataData, layerGap = 70): string {
 
 节点名、id、颜色都是数据里写什么就是什么。写进 SVG 或 HTML 之前要像上面的 `esc` 那样转义：不转义的话，名字写成 `</title><script>…</script>` 这样的，SVG 内联到页面里或者单独打开时就会执行。
 
-展开的子节点：`project(normalize(data).data, ['tbl:company'])` 得到这张表展开后的图，`placeChildren(收起时的布局, 展开后的图)` 在收起时的布局上补上字段的位置。
+展开的子节点：`project(normalize(data).data, ['tbl:company'])` 得到这张表展开后的图，`placeChildren(收起时的布局, 展开后的图)` 在收起时的布局上补上字段的位置：每张展开的表旁边一张卡片。
 
 ## 审计映射
 

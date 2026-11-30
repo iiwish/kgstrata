@@ -277,6 +277,7 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 | `disposed` | 引擎销毁了：异步回来的结果丢掉。 |
 | `hidden` | 隐藏的层的下标，`ReadonlySet<number>`。 |
 | `expanded` | 展开的节点 id，`ReadonlySet<string>`，原样（包括没有子节点的）。 |
+| `childLimit` | 引擎的 `childLimit`（一个展开的节点最多画几个子节点）。传给 `project(normal, expanded, { childLimit })`，模式里画的子节点就和全景一样。 |
 | `indexOf(id)` | 节点在全景里的下标；收起的子节点算在画出来的祖先头上；没有是 `-1`。 |
 
 **用核心的规则**
