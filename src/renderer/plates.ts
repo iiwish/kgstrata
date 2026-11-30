@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   BufferGeometry,
+  NormalBlending,
   CanvasTexture,
   Color,
   DoubleSide,
@@ -22,6 +23,7 @@ import {
 import { rgb } from '../color.js'
 import type { Theme } from '../theme.js'
 import type { Fog } from './fog.js'
+import type { Ink } from './ink.js'
 import type { Looks } from '../types.js'
 import { textTexture } from './text.js'
 
@@ -81,7 +83,8 @@ const dotVertex = (MAX_GROUPS: number) => /* glsl */ `
   uniform vec3 uRippleColor[${MAX_RIPPLES}];
   uniform float uFogNear;
   uniform float uFogFar;
-  varying vec3 vColor;
+  uniform float uInk;
+  varying vec4 vColor;
   void main() {
     int g = int(aDot.x + 0.5);
     float near = aDot.y;
@@ -90,37 +93,46 @@ const dotVertex = (MAX_GROUPS: number) => /* glsl */ `
     if (aDot.x > -0.5) {
       // 离节点近的点带一点点那个领域的颜色；悬停这个领域时更明显
       emph = uGroupEmph[g];
-      c = mix(uTone, uGroupColor[g], near * (0.28 + 0.55 * emph));
+      // 纸上的点阵是中性的底子：平时几乎不带领域色，悬停这个领域时才显出来
+      c = mix(uTone, uGroupColor[g], near * (mix(0.28, 0.06, uInk) + 0.55 * emph));
     }
     c = mix(c, uNeutralColor, uNeutral);
     // 最外两圈略亮：盘的轮廓是点出来的
     float rimDots = aDot.z > 0.955 ? 1.45 : 1.0;
-    float b = (0.5 + 0.3 * near + 0.5 * emph * near) * (1.0 - 0.2 * aDot.z * aDot.z) * rimDots * mix(0.3, 1.0, uLayer) * mix(0.62, 1.0, uShrink) * smoothstep(0.12, 0.45, uShrink) * uGround;
-    c *= b;
+    float b = (0.5 + 0.3 * near + 0.5 * emph * near) * (1.0 - 0.2 * aDot.z * aDot.z) * rimDots * mix(mix(0.3, 0.14, uInk), 1.0, uLayer) * mix(0.62, 1.0, uShrink) * smoothstep(0.12, 0.45, uShrink) * uGround;
+    // 纸上着墨：颜色不变，明暗放到透明度上
+    float strength = clamp(b * 0.72, 0.0, 1.0);
+    if (uInk < 0.5) c *= b;
     // 涟漪：一圈从那一点往外扩
     for (int i = 0; i < ${MAX_RIPPLES}; i++) {
       vec4 r = uRipple[i];
       if (r.w > 0.0) {
         float d = distance(position.xz, r.xy);
         float amp = (1.0 - r.z) * exp(-pow((d - r.z * 10.0) / 0.9, 2.0));
-        c += uRippleColor[i] * amp * 1.3 * r.w;
+        if (uInk < 0.5) c += uRippleColor[i] * amp * 1.3 * r.w;
+        else {
+          float k = clamp(amp * 1.3 * r.w, 0.0, 1.0);
+          c = mix(c, uRippleColor[i], k);
+          strength = max(strength, k);
+        }
       }
     }
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float fog = 1.0 - smoothstep(uFogNear, uFogFar, -mv.z) * 0.85;
-    vColor = c * fog;
+    vColor = uInk < 0.5 ? vec4(c * fog, 1.0) : vec4(c, strength * fog);
     gl_Position = projectionMatrix * mv;
     // 近大远小。盘被缩小时（配角那一层）点也跟着小一点，不然显得密
     gl_PointSize = clamp((1.7 + 0.7 * near) * uPixel * 100.0 / -mv.z, 1.2 * uPixel, 4.6 * uPixel) * mix(0.72, 1.0, uShrink);
   }`
 
 const dotFragment = /* glsl */ `
-  varying vec3 vColor;
+  uniform float uInk;
+  varying vec4 vColor;
   void main() {
     // 小方点，边上收一点
     vec2 q = abs(gl_PointCoord - 0.5);
     float a = 1.0 - smoothstep(0.3, 0.5, max(q.x, q.y));
-    gl_FragColor = vec4(vColor * a, 1.0);
+    gl_FragColor = uInk < 0.5 ? vec4(vColor.rgb * a, 1.0) : vec4(vColor.rgb, 1.0 - pow(1.0 - vColor.a * a, 2.2));
   }`
 
 const washVertex = /* glsl */ `
@@ -140,10 +152,20 @@ const washFragment = /* glsl */ `
   uniform float uLayer;
   uniform float uFogNear;
   uniform float uFogFar;
+  uniform float uInk;
   varying vec2 vUv;
   varying float vDepth;
   void main() {
     vec3 c = texture2D(uMap, vUv).rgb;
+    if (uInk > 0.5) {
+      // 贴图是叠加着画的：最大的分量当浓度，除掉它剩下的是色相。纸上是一片淡淡的水彩
+      float m = max(max(c.r, c.g), max(c.b, 1e-4));
+      vec3 hue = mix(c / m, uNeutralColor, uNeutral);
+      float edgeI = 1.0 - smoothstep(0.34, 0.5, length(vUv - 0.5));
+      float fogI = 1.0 - smoothstep(uFogNear, uFogFar, vDepth) * 0.8;
+      gl_FragColor = vec4(hue, clamp(m * 0.16, 0.0, 0.14) * edgeI * mix(0.05, 1.0, uLayer) * fogI);
+      return;
+    }
     float l = dot(c, vec3(0.3, 0.59, 0.11));
     c = mix(c, uNeutralColor * l, uNeutral);
     // 朝贴图边缘淡出，看不到方形的边
@@ -188,6 +210,7 @@ export class Plates {
   constructor(
     private theme: Theme,
     private readonly fog: Fog,
+    private readonly ink: Ink,
   ) {
     this.grey = new Color(theme.plate.neutral)
   }
@@ -232,6 +255,9 @@ export class Plates {
   private buildPlate(p: PlateInput, input: PlatesInput): Plate {
     const root = new Group()
     const R = p.radius
+    // 换主题时盘面整个重建：混合方式建的时候定
+    const light = this.ink.uInk.value > 0.5
+    const blending = light ? NormalBlending : AdditiveBlending
     // 大盘面上点距跟着放大，点数不至于爆炸
     const sp = Math.max(1, R / 40)
 
@@ -297,12 +323,13 @@ export class Plates {
         uRippleColor: { value: Array.from({ length: MAX_RIPPLES }, () => new Color()) },
         uFogNear: this.fog.uFogNear,
         uFogFar: this.fog.uFogFar,
+        uInk: this.ink.uInk,
       },
       vertexShader: dotVertex(MAX_GROUPS),
       fragmentShader: dotFragment,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending,
     })
     const dots = new Points(geo, dotMat)
     dots.frustumCulled = false
@@ -320,7 +347,7 @@ export class Plates {
     const span = (h * aspect) / r0
     const thc = Math.PI * 0.64
     const strip = arcStrip(r0, r0 + h, thc + span / 2, thc - span / 2, 48)
-    const engraveMat = new MeshBasicMaterial({ map: texture, color: this.theme.plate.caption, transparent: true, opacity: 0.5, depthWrite: false, blending: AdditiveBlending, side: DoubleSide })
+    const engraveMat = new MeshBasicMaterial({ map: texture, color: this.theme.plate.caption, transparent: true, opacity: 0.5, depthWrite: false, blending, side: DoubleSide })
     const engraving = new Mesh(strip, engraveMat)
     root.add(engraving)
 
@@ -333,7 +360,7 @@ export class Plates {
         const t = textTexture(g.name, { font: this.theme.font, px: 72, weight: 400, spacing: 26 })
         this.textures.push(t.texture)
         const hh = 1.55 * sp
-        const mat = new MeshBasicMaterial({ map: t.texture, color, transparent: true, opacity: 0.3, depthWrite: false, blending: AdditiveBlending, side: DoubleSide })
+        const mat = new MeshBasicMaterial({ map: t.texture, color, transparent: true, opacity: 0.3, depthWrite: false, blending, side: DoubleSide })
         const plane = new Mesh(new PlaneGeometry(hh * t.aspect, hh), mat)
         plane.rotation.x = -Math.PI / 2
         const yaw = new Object3D()
@@ -341,7 +368,7 @@ export class Plates {
         yaw.position.set(Math.cos(g.angle) * rr, 0.02, Math.sin(g.angle) * rr)
         yaw.add(plane)
         root.add(yaw)
-        names.push({ yaw, mat, group: gi, color: new Color(color).lerp(new Color('#ffffff'), 0.2) })
+        names.push({ yaw, mat, group: gi, color: new Color(color).lerp(new Color(this.theme.highlight), 0.2) })
       })
     }
     return { index: p.index, root, dots, dotMat, ground: 1, wash: wash?.mesh ?? null, washMat: wash?.mat ?? null, engraving, engraveMat, names }
@@ -393,12 +420,13 @@ export class Plates {
         uLayer: { value: 1 },
         uFogNear: this.fog.uFogNear,
         uFogFar: this.fog.uFogFar,
+        uInk: this.ink.uInk,
       },
       vertexShader: washVertex,
       fragmentShader: washFragment,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: this.ink.uInk.value > 0.5 ? NormalBlending : AdditiveBlending,
       side: DoubleSide,
     })
     const mesh = new Mesh(new PlaneGeometry(half * 2, half * 2), mat)
@@ -464,12 +492,14 @@ export class Plates {
         p.washMat.uniforms.uNeutral.value = neutral
         p.washMat.uniforms.uLayer.value = (looks.layers[p.index] ?? 1) * here * here
       }
+      // 纸上的字要比发光的字重一些才读得出来
+      const type = this.ink.uInk.value > 0.5 ? 1.7 : 1
       // 层名只在这层有分量时显出来，聚焦别的层时压得几乎看不见
-      p.engraveMat.opacity = 0.5 * Math.pow(lay, 1.5) * above
+      p.engraveMat.opacity = Math.min(1, 0.5 * type) * Math.pow(lay, 1.5) * above
       for (const n of p.names) {
         n.yaw.rotation.y = yaw
         const e = looks.groups[n.group] ?? 0
-        n.mat.opacity = (0.3 + 0.5 * e) * (1 - neutral * 0.55) * lay * above
+        n.mat.opacity = Math.min(1, (0.3 + 0.5 * e) * type) * (1 - neutral * 0.55) * lay * above
         n.mat.color.copy(n.color).lerp(grey, neutral)
       }
     }

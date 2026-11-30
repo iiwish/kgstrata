@@ -95,16 +95,42 @@ strata.setTheme({ backdrop: { center: '#1b2440', mid: '#0d1222', edge: '#05070d'
 strata.setTheme({}) // back to DARK
 ```
 
-`setTheme(overrides)` applies `overrides` on top of `DARK`, exactly like the option (not on top of the current theme). It rebuilds the clear colour, the backdrop gradient, the plates (dot grid, group wash, layer captions, group names), the label atlas and the node and line colours; group colours without `color` are re-taken from the new `palette`. It does not re-layout, and selection, hidden layers, expanded nodes and the camera stay. Plugins get `onChange('theme')` and the `theme` event fires; the diff plugin re-compares with the new `diffScheme`.
+`setTheme(overrides)` applies `overrides` on top of `DARK`, exactly like the option (on top of `LIGHT` with `scheme: 'light'`; not on top of the current theme). It rebuilds the clear colour, the backdrop gradient, the plates (dot grid, group wash, layer captions, group names), the label atlas and the node and line colours; group colours without `color` are re-taken from the new `palette`. It does not re-layout, and selection, hidden layers, expanded nodes and the camera stay. Plugins get `onChange('theme')` and the `theme` event fires; the diff plugin re-compares with the new `diffScheme`.
 
 The React panels use CSS variables. `<StrataCanvas>` writes the ones that follow from the theme (`--kgs-bg`, `--kgs-overlay`, `--kgs-text*`, `--kgs-accent*`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track`) on its container, and only those that differ from what `DARK` gives, so after `setTheme` the panels inside it follow (see [react.md](react.md#styles)).
 
-There is only a dark theme today. A light theme is not built yet, but every field below can be overridden.
+### Light theme
+
+Two themes are built in: the dark `DARK` (the default) and the light `LIGHT`. `scheme: 'light'` switches to the light one, and other overrides apply on top of `LIGHT`:
+
+```ts
+new Strata(host, { theme: { scheme: 'light' } })
+strata.setTheme({ scheme: 'light', accent: '#0b57d0' }) // light, with another accent
+strata.setTheme({}) // back to DARK
+```
+
+The two differ in how the scene is drawn, not only in colours. `scheme` decides:
+
+| | `'dark'`: light on a dark ground | `'light'`: ink on paper |
+|---|---|---|
+| Lines, marks, dot grid | Additive blending; overlaps get brighter | Normal blending; overlaps get deeper |
+| Receding (dimmed, fog, supporting layers) | Darker | Fades into the background colour |
+| Emphasis (hover, selection, path) | Brighter, with bloom | Deeper ink and a ring; no bloom |
+| Dot grid | Slightly tinted by group | Neutral grey; tinted only while a group is hovered |
+| Supporting layers | Dimmed | Fade further (`recede`), and so does their dot grid |
+| Nodes | Softly glowing beads | Flat dots with a darker rim, drawn slightly larger |
+
+Group colours in the data (`GroupSpec.color`) are usually chosen for a dark ground. In the light theme colours that are too light are deepened, hue kept; colours dark enough are left alone. `inkOf(color)` gives the same result; use it for your own legend.
+
+For your own light theme start from `scheme: 'light'` and override. Setting only a light `background` and leaving `scheme` makes lines and the dot grid invisible.
 
 ### Every field
 
 | Field | `DARK` value | Used for |
 |---|---|---|
+| `scheme` | `'dark'` | How the scene is drawn: `'dark'` light on a dark ground, `'light'` ink on paper (see above). With `'light'` the other overrides apply on top of `LIGHT` |
+| `recede` | `1` | How far supporting layers (not the hero, not the focused one) step back on top of the usual dimming: `1` adds nothing, smaller is fainter. Applies to nodes and lines within a layer; lines between layers are not affected. `0.4` in `LIGHT`: on paper everything is equally lit, so supporting layers need more |
+| `highlight` | `#ffffff` | What lit things lean towards: rings, the colour and name of lit nodes. A dark ink `#111a2e` in `LIGHT` |
 | `background` | `#070a13` | Clear colour of the canvas and the base of the backdrop gradient. Given without `backdrop`, the gradient is derived from it. Panels: `--kgs-bg`, `--kgs-overlay` |
 | `backdrop.center` / `.mid` / `.edge` | `#0e1526` / `#080b15` / `#030408` | Radial background gradient, centre to edge (the visible background) |
 | `palette` | 10 colours, starting `#58c6ff`, `#46d8a8`, `#a590ff` | Groups without `color`, in order |
@@ -129,11 +155,11 @@ There is only a dark theme today. A light theme is not built yet, but every fiel
 
 Notes:
 
-- The React panels are styled with CSS variables. Inside `<StrataCanvas>` the theme sets the ones listed above; badge and marker colours (`--kgs-badge-*`, `--kgs-mark`) are CSS only. See [react.md](react.md#styles).
+- The React panels are styled with CSS variables. Inside `<StrataCanvas>` the theme sets the ones listed above; in the light theme the layer marker `--kgs-mark` also takes `accent`; badge colours (`--kgs-badge-*`) are CSS only. See [react.md](react.md#styles).
 - `familyColors(theme)` in `kgstrata/diff` (used by `<DiffPanel>`) follows `theme.diffScheme`.
 - 0.2 removed `root`, `label.muted` and `plate.dot`, which nothing read, and replaced `fogNear` / `fogFar` (which only mattered before the first frame) by `fog.near` / `fog.far`.
 - Group colours in the data (`GroupSpec.color`) override the palette for that group.
 
 ## Without rendering
 
-`DARK`, `createTheme`, `backdropOf`, `DeepPartial`, `Theme`, `Locale`, `BuiltinLocale`, `MessageKey`, `Messages`, `MessageOverrides`, `MESSAGES`, `DEFAULT_LOCALE`, `localeOf`, `hasLocale`, `registerLocale`, `fallbackChain`, `builtinLocaleOf`, `messagesOf`, `pickText`, `isLocalizedText`, `message` and `StrataError` are all exported from `kgstrata/headless` (and re-exported from `kgstrata`). They are plain data and functions and do not import three.js.
+`DARK`, `LIGHT`, `createTheme`, `backdropOf`, `inkOf`, `DeepPartial`, `Theme`, `Locale`, `BuiltinLocale`, `MessageKey`, `Messages`, `MessageOverrides`, `MESSAGES`, `DEFAULT_LOCALE`, `localeOf`, `hasLocale`, `registerLocale`, `fallbackChain`, `builtinLocaleOf`, `messagesOf`, `pickText`, `isLocalizedText`, `message` and `StrataError` are all exported from `kgstrata/headless` (and re-exported from `kgstrata`). They are plain data and functions and do not import three.js.

@@ -1,6 +1,7 @@
-import { AdditiveBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, PlaneGeometry, ShaderMaterial } from 'three'
+import { AdditiveBlending, NormalBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
 import type { Fog } from './fog.js'
+import type { Ink } from './ink.js'
 
 // 面向镜头的标记：光晕、外环、幽灵虚线圈、外扩的脉冲。一个实例化网格画完
 export const MARK = { halo: 0, ring: 1, ghost: 2, pulse: 3 } as const
@@ -26,6 +27,7 @@ const vertex = /* glsl */ `
 const fragment = /* glsl */ `
   uniform float uFogNear;
   uniform float uFogFar;
+  uniform float uInk;
   varying vec2 vUv;
   varying vec3 vColor;
   varying vec4 vMark;
@@ -48,6 +50,13 @@ const fragment = /* glsl */ `
     }
     if (d > 1.0) discard;
     float fog = smoothstep(uFogNear, uFogFar, vDepth);
+    if (uInk > 0.5) {
+      // 纸上：环和圈是实线；静止时那圈很淡的晕在纸上是一圈脏，只留被点亮的（浓度高的）
+      float k = kind == 0 ? smoothstep(0.12, 0.24, vMark.y) * 0.8 : 1.0;
+      float al = clamp(a * vMark.y * k, 0.0, 1.0);
+      gl_FragColor = vec4(vColor, (1.0 - pow(1.0 - al, 2.2)) * (1.0 - fog * 0.7));
+      return;
+    }
     gl_FragColor = vec4(vColor * a * vMark.y * (1.0 - fog * 0.7), 1.0);
   }`
 
@@ -61,6 +70,7 @@ export class Marks {
   /** fog：渲染器那一份雾，材质直接挂它的 uniform */
   constructor(
     fog: Fog,
+    ink: Ink,
     readonly capacity = 4096,
   ) {
     const geo = new PlaneGeometry(1, 1)
@@ -71,17 +81,22 @@ export class Marks {
     geo.setAttribute('iColor', this.color)
     geo.setAttribute('iMark', this.mark)
     const mat = new ShaderMaterial({
-      uniforms: { uFogNear: fog.uFogNear, uFogFar: fog.uFogFar },
+      uniforms: { uFogNear: fog.uFogNear, uFogFar: fog.uFogFar, uInk: ink.uInk },
       vertexShader: vertex,
       fragmentShader: fragment,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: ink.uInk.value ? NormalBlending : AdditiveBlending,
     })
     this.mesh = new InstancedMesh(geo, mat, capacity)
     this.mesh.frustumCulled = false
     this.mesh.count = 0
     this.mesh.renderOrder = 2
+  }
+
+  /** 换主题后：混合方式跟着画法走 */
+  setInk(ink: Ink) {
+    ;(this.mesh.material as ShaderMaterial).blending = ink.uInk.value ? NormalBlending : AdditiveBlending
   }
 
   begin() {

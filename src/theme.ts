@@ -4,6 +4,12 @@
 
 /** All fields of a theme. */
 export interface Theme {
+  /** How the scene is drawn. `'dark'`: light on a dark ground (additive lines, glow; "less" is darker). `'light'`: ink on paper (normal blending, no glow; "less" fades into the background, "more" is deeper). */
+  readonly scheme: 'dark' | 'light'
+  /** How far supporting layers (not the hero, not the focused one) step back, on top of the usual dimming: 1 = no extra, smaller = fainter. On a dark ground dimming alone is enough; on paper everything is equally lit, so they need more. */
+  readonly recede: number
+  /** What lit things lean towards: white on a dark ground, a dark ink on paper. */
+  readonly highlight: string
   /** Background colour: the canvas clear colour and the base of the `backdrop` gradient. When `createTheme` gets `background` without `backdrop`, the gradient is derived from it, so a new background is one line. */
   readonly background: string
   /** Palette: groups without a colour take colours from it in order. */
@@ -58,8 +64,16 @@ function deepFreeze<T>(v: T): T {
   return v
 }
 
+/** 太浅的颜色压到这个亮度（黄的那一段再高一些） */
+const INK_TARGET = 0.44
+/** 比目标亮这么多以内的颜色算够深，不动 */
+const INK_SLACK = 0.06
+
 /** The dark theme, the default. Frozen: change it with `createTheme`. */
 export const DARK: Theme = deepFreeze({
+  scheme: 'dark',
+  recede: 1,
+  highlight: '#ffffff',
   background: '#070a13',
   palette: ['#58c6ff', '#46d8a8', '#a590ff', '#ecb556', '#ee9772', '#dd94c2', '#78dcec', '#bfe86a', '#8fa8ff', '#e3c08a'],
   backdrop: { center: '#0e1526', mid: '#080b15', edge: '#030408' },
@@ -90,6 +104,38 @@ export const DARK: Theme = deepFreeze({
   mono: '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace',
 })
 
+/** The light theme: ink on paper. Same hues as `DARK`, darker and more saturated so they hold on a light ground. Frozen. */
+export const LIGHT: Theme = deepFreeze({
+  ...DARK,
+  scheme: 'light',
+  recede: 0.4,
+  highlight: '#111a2e',
+  background: '#f6f7f9',
+  // 和 DARK 同一组色相，压深到纸上站得住：没写颜色的组、数据里写了颜色的组，在亮色下落在同一档上
+  palette: DARK.palette.map(inkOf),
+  // 一张干净的纸：中间到四周只差一点点，不做暗角
+  backdrop: { center: '#fafbfc', mid: '#f6f7f9', edge: '#eef0f4' },
+  // 纸上远处淡得快：雾放远一些，不然最上面一层只剩影子
+  fog: { near: 26, far: 190 },
+  plate: {
+    neutral: '#9aa3b5',
+    caption: '#5b6785',
+  },
+  label: {
+    primary: '#1b2538',
+    secondary: '#56617b',
+    halo: '#ffffff',
+  },
+  // 纸上最重的是墨：选中、路径用深墨蓝，不和色板里的颜色抢
+  accent: '#17243f',
+  tone: { primary: '#8d97b0', aligned: '#8d97b0' },
+  starWhite: 0,
+  line: '#7c88a6',
+  lineTint: 0.86,
+  ungrouped: '#6f7b98',
+  diffScheme: 'light',
+})
+
 /** 深拷贝一份，再把 overrides 一项项盖上去：对象逐层合并，数组和基本值整个替换。结果和 DARK、和别的 createTheme 的结果互不相干 */
 function merge(base: unknown, over: unknown): unknown {
   if (Array.isArray(over)) return [...over]
@@ -106,9 +152,10 @@ function merge(base: unknown, over: unknown): unknown {
   return base
 }
 
-/** A new theme from overrides on `DARK` (a copy of `DARK` without them). With `background` and no `backdrop`, the gradient is derived from `background` (`backdropOf`) instead of keeping DARK's. */
+/** A new theme from overrides on `DARK` (a copy of `DARK` without them), or on `LIGHT` when the overrides say `scheme: 'light'`. With `background` and no `backdrop`, the gradient is derived from `background` (`backdropOf`) instead of keeping DARK's. */
 export function createTheme(overrides: DeepPartial<Theme> = {}): Theme {
-  const theme = merge(DARK, overrides) as Theme
+  // scheme 写 'light' 就盖在 LIGHT 上：一行换成亮色，再改别的项
+  const theme = merge(overrides.scheme === 'light' ? LIGHT : DARK, overrides) as Theme
   if (overrides.background === undefined || overrides.backdrop !== undefined) return theme
   return { ...theme, backdrop: backdropOf(theme.background) }
 }
@@ -134,5 +181,43 @@ export function backdropOf(background: string): Theme['backdrop'] {
   return { center: mixRgb(c, 255, dark ? 0.04 : 0.5), mid: mixRgb(c, 0, 0), edge: mixRgb(c, 0, dark ? 0.55 : 0.06) }
 }
 
+/**
+ * A colour made fit for paper: light colours (chosen for a dark ground) are made more vivid and pulled down to a brightness that holds on a light background, hue kept. Colours already dark enough come back unchanged.
+ */
+export function inkOf(hex: string): string {
+  const c = parseHex(hex)
+  if (!c) return hex
+  const lum = (v: readonly number[]) => (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255
+  const [r, g, b] = c.map((v) => v / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l0 = (max + min) / 2
+  // 灰的没有色相：只压亮度
+  if (d < 0.02) return lum(c) <= INK_TARGET + INK_SLACK ? hex : mixRgb(c, 0, 1 - INK_TARGET / lum(c))
+  const h = (((max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60) + 360) % 360
+  // 黄天生就亮，压得和蓝一样深会变成褐色：黄的那一段放宽一些
+  const yellow = Math.max(0, 1 - Math.abs(h - 50) / 40)
+  const target = INK_TARGET + 0.17 * yellow
+  // 够深的不动：LIGHT 色板里的颜色、使用者为亮底挑的颜色原样
+  if (lum(c) <= target + INK_SLACK) return hex
+  // 色相不变，饱和度提到站得住（浅色大多发白），再把明度降到目标亮度
+  const sat = Math.max(d / (1 - Math.abs(2 * l0 - 1) + 1e-6), 0.68)
+  const at = (l: number): [number, number, number] => {
+    const C = (1 - Math.abs(2 * l - 1)) * Math.min(1, sat)
+    const X = C * (1 - Math.abs(((h / 60) % 2) - 1))
+    const m = l - C / 2
+    const [r1, g1, b1] = h < 60 ? [C, X, 0] : h < 120 ? [X, C, 0] : h < 180 ? [0, C, X] : h < 240 ? [0, X, C] : h < 300 ? [X, 0, C] : [C, 0, X]
+    return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255]
+  }
+  let lo = 0
+  let hi = l0
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2
+    if (lum(at(mid)) > target) hi = mid
+    else lo = mid
+  }
+  return '#' + at(lo).map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0')).join('')
+}
 /** Distance between layers in world units. */
 export const LAYER_GAP = 20

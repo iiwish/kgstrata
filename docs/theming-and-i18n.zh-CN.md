@@ -95,16 +95,42 @@ strata.setTheme({ backdrop: { center: '#1b2440', mid: '#0d1222', edge: '#05070d'
 strata.setTheme({}) // 回到 DARK
 ```
 
-`setTheme(overrides)` 和选项一样把 `overrides` 盖在 `DARK` 上（不是盖在现在的主题上）。重建清屏色、背景渐变、盘面（点阵、领域底色、层名、领域名）、标签图集、节点和线的颜色；没写 `color` 的组按新 `palette` 重取颜色。不重新布局，选中、隐藏的层、展开的节点、镜头都不动。插件的 `onChange` 收到 `'theme'`，发 `theme` 事件；看变化插件按新的 `diffScheme` 重新比一遍。
+`setTheme(overrides)` 和选项一样把 `overrides` 盖在 `DARK` 上（写了 `scheme: 'light'` 就盖在 `LIGHT` 上；不是盖在现在的主题上）。重建清屏色、背景渐变、盘面（点阵、领域底色、层名、领域名）、标签图集、节点和线的颜色；没写 `color` 的组按新 `palette` 重取颜色。不重新布局，选中、隐藏的层、展开的节点、镜头都不动。插件的 `onChange` 收到 `'theme'`，发 `theme` 事件；看变化插件按新的 `diffScheme` 重新比一遍。
 
 React 面板用 CSS 变量。`<StrataCanvas>` 把能从主题推出来的那些（`--kgs-bg`、`--kgs-overlay`、`--kgs-text*`、`--kgs-accent*`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track`）写在自己的容器上，而且只写和 `DARK` 推出来的不一样的那几个，所以 `setTheme` 以后它里面的面板跟着变（见 [react.zh-CN.md](react.zh-CN.md#样式)）。
 
-现在只有夜景主题。浅色主题还没做，但下面每一项都能覆盖。
+### 亮色主题
+
+内置两套：夜景 `DARK`（缺省）和亮色 `LIGHT`。写 `scheme: 'light'` 就换成亮色，别的覆盖盖在 `LIGHT` 上：
+
+```ts
+new Strata(host, { theme: { scheme: 'light' } })
+strata.setTheme({ scheme: 'light', accent: '#0b57d0' }) // 亮色，再改强调色
+strata.setTheme({}) // 回到 DARK
+```
+
+两套不只是色值不同，画法也不同，由 `scheme` 决定：
+
+| | `'dark'`：暗底上发光 | `'light'`：纸上着墨 |
+|---|---|---|
+| 线、标记、点阵 | 叠加混合，叠得越多越亮 | 普通混合，叠得越多越深 |
+| 退后（压暗、雾、配角层） | 变暗 | 淡进背景色 |
+| 强调（悬停、选中、路径） | 更亮，带泛光 | 墨更重，加环；不泛光 |
+| 点阵 | 带一点领域色 | 中性的灰，悬停一个领域时才带色 |
+| 配角层 | 变暗 | 淡得更多（`recede`），点阵也更淡 |
+| 节点 | 发柔光的珠子 | 平涂的色点，外沿一圈深边，画得略大 |
+
+数据里写的组色（`GroupSpec.color`）多半是为暗底挑的。亮色下太浅的会自动压深、色相不变，够深的不动；`inkOf(color)` 给出同一个结果，自己画图例时用它。
+
+自己做亮色主题时从 `scheme: 'light'` 出发再覆盖；只把 `background` 换成浅色而不改 `scheme`，线和点阵会看不见。
 
 ### 全部项
 
 | 项 | `DARK` 的值 | 用在 |
 |---|---|---|
+| `scheme` | `'dark'` | 画法：`'dark'` 暗底上发光，`'light'` 纸上着墨（见上）。写 `'light'` 时别的覆盖盖在 `LIGHT` 上 |
+| `recede` | `1` | 配角层（不是主角、没被聚焦的层）在通常的压暗之外再退多少：`1` 不加，越小越淡。管节点、层内的线；跨层的线不受影响。`LIGHT` 里是 `0.4`：纸上所有东西一样亮，配角要多退一步 |
+| `highlight` | `#ffffff` | 被点亮的东西往它上面靠：环、被点亮节点的颜色和名字。`LIGHT` 里是深墨色 `#111a2e` |
 | `background` | `#070a13` | 画布的清屏色，也是背景渐变的底子。只给它不给 `backdrop` 时渐变按它推出来。面板：`--kgs-bg`、`--kgs-overlay` |
 | `backdrop.center` / `.mid` / `.edge` | `#0e1526` / `#080b15` / `#030408` | 背景的径向渐变，从中间到四周（看得见的背景是它） |
 | `palette` | 10 种颜色，开头是 `#58c6ff`、`#46d8a8`、`#a590ff` | 没写 `color` 的组按顺序取 |
@@ -129,11 +155,11 @@ React 面板用 CSS 变量。`<StrataCanvas>` 把能从主题推出来的那些�
 
 注意：
 
-- React 面板的颜色是 CSS 变量。在 `<StrataCanvas>` 里，上面列的那几个由主题设；徽标和层前的小条（`--kgs-badge-*`、`--kgs-mark`）只在 CSS 里。见 [react.zh-CN.md](react.zh-CN.md#样式)。
+- React 面板的颜色是 CSS 变量。在 `<StrataCanvas>` 里，上面列的那几个由主题设，亮色下层前的小条 `--kgs-mark` 也跟着用 `accent`；徽标（`--kgs-badge-*`）只在 CSS 里。见 [react.zh-CN.md](react.zh-CN.md#样式)。
 - `kgstrata/diff` 的 `familyColors(theme)`（`<DiffPanel>` 用它）跟着 `theme.diffScheme`。
 - 0.2 删掉了没人读的 `root`、`label.muted`、`plate.dot`；只在第一帧之前起作用的 `fogNear` / `fogFar` 换成了 `fog.near` / `fog.far`。
 - 数据里组的颜色（`GroupSpec.color`）优先于色板。
 
 ## 不带渲染时
 
-`DARK`、`createTheme`、`backdropOf`、`DeepPartial`、`Theme`、`Locale`、`BuiltinLocale`、`MessageKey`、`Messages`、`MessageOverrides`、`MESSAGES`、`DEFAULT_LOCALE`、`localeOf`、`hasLocale`、`registerLocale`、`fallbackChain`、`builtinLocaleOf`、`messagesOf`、`pickText`、`isLocalizedText`、`message`、`StrataError` 都从 `kgstrata/headless` 导出（`kgstrata` 也转出了）。它们是纯数据和函数，不引入 three.js。
+`DARK`、`LIGHT`、`createTheme`、`backdropOf`、`inkOf`、`DeepPartial`、`Theme`、`Locale`、`BuiltinLocale`、`MessageKey`、`Messages`、`MessageOverrides`、`MESSAGES`、`DEFAULT_LOCALE`、`localeOf`、`hasLocale`、`registerLocale`、`fallbackChain`、`builtinLocaleOf`、`messagesOf`、`pickText`、`isLocalizedText`、`message`、`StrataError` 都从 `kgstrata/headless` 导出（`kgstrata` 也转出了）。它们是纯数据和函数，不引入 three.js。

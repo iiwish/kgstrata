@@ -63,3 +63,22 @@ button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; 
   .layers .kgs-layer-count, .layers .kgs-slider { display: none; }
   .layers { width: 112px; }
 }
+
+/* 亮色：页面自己的变量换一套；kgstrata 面板的 --kgs-* 由 <StrataCanvas> 按主题写 */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --overlay: rgba(255, 255, 255, 0.78);
+  --border: rgba(23, 36, 63, 0.1);
+  --border-strong: rgba(23, 36, 63, 0.2);
+  --text: #1b2538;
+  --text-2: #56617b;
+  --text-3: #7a849b;
+  --accent: #17243f;
+}
+:root[data-theme='light'] .modes button[aria-selected='true'],
+:root[data-theme='light'] .langs a[aria-current='true'] { background: rgba(23, 36, 63, 0.08); box-shadow: 0 0 0 1px rgba(23, 36, 63, 0.14) inset; }
+:root[data-theme='light'] .legend li:hover { background: rgba(23, 36, 63, 0.05); }
+:root[data-theme='light'] .kgs-panel { box-shadow: 0 6px 24px rgba(23, 36, 63, 0.12), 0 0 0 1px rgba(23, 36, 63, 0.06); }
+.theme-toggle { padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--text-3); letter-spacing: 0.04em; }
+.theme-toggle:hover { color: var(--text); }

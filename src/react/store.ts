@@ -290,6 +290,8 @@ function allVars(t: Theme): Record<string, string> {
     '--kgs-hover': alpha(ink, 0.04),
     '--kgs-pressed': alpha(ink, 0.07),
     '--kgs-track': alpha(ink, 0.14),
+    // 层列表里每层前面的色条：夜景是一道冰蓝的光，纸上是一道墨
+    '--kgs-mark': t.scheme === 'light' ? t.accent : 'linear-gradient(90deg, #9fb4ff, #9fe6ff)',
   }
 }
 
