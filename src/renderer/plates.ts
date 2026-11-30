@@ -148,12 +148,32 @@ const washFragment = /* glsl */ `
     gl_FragColor = vec4(c * 0.2 * mix(0.2, 1.0, uLayer) * fog, 1.0);
   }`
 
+/** 盘面缓存最多留几份：现在的和上一份（全景 ↔ 看变化来回切） */
+export const PLATE_CACHE = 2
+
+/** 释放一份盘面的几何、材质和贴图（不在场景里的才能放） */
+function free({ plates, textures }: { plates: Plate[]; textures: Texture[] }) {
+  for (const p of plates) {
+    p.dots.geometry.dispose()
+    p.dotMat.dispose()
+    p.wash?.geometry.dispose()
+    p.washMat?.dispose()
+    p.engraving.geometry.dispose()
+    p.engraveMat.dispose()
+    for (const n of p.names) {
+      ;(n.yaw.children[0] as Mesh).geometry.dispose()
+      n.mat.dispose()
+    }
+  }
+  for (const t of textures) t.dispose()
+}
+
 export class Plates {
   // 显式标注不带泛型的 Group：见 renderer/index.ts 的 scene
   readonly group: Group = new Group()
   private plates: Plate[] = []
   private textures: Texture[] = []
-  /** 每份盘面输入建一次：全景 ↔ 变化来回切时直接换，不再重算点阵 */
+  /** 每份盘面输入建一次：全景 ↔ 变化来回切时直接换，不再重算点阵。只留最近用的 PLATE_CACHE 份（换语言、展开都会出新的一份），挤出去的释放掉 */
   private cache = new Map<PlatesInput, { plates: Plate[]; textures: Texture[] }>()
   private pixel = 1
   private readonly tmp = new Vector3()
@@ -179,11 +199,18 @@ export class Plates {
     this.pixel = pixel
     for (const p of this.plates) this.group.remove(p.root)
     let hit = this.cache.get(input)
-    if (!hit) {
+    if (hit) this.cache.delete(input)
+    else {
       this.textures = []
       const plates = input.plates.map((p) => this.buildPlate(p, input))
       hit = { plates, textures: this.textures }
-      this.cache.set(input, hit)
+    }
+    // Map 按插入的先后：重新放到最后，最前面的就是最久没用的
+    this.cache.set(input, hit)
+    for (const [key, old] of this.cache) {
+      if (this.cache.size <= PLATE_CACHE) break
+      this.cache.delete(key)
+      free(old)
     }
     this.plates = hit.plates
     this.textures = hit.textures
@@ -443,22 +470,15 @@ export class Plates {
     }
   }
 
+  /** 缓存里有几份盘面（测试用） */
+  get cached(): number {
+    return this.cache.size
+  }
+
   dispose() {
-    for (const { plates, textures } of this.cache.values()) {
-      for (const p of plates) {
-        p.dots.geometry.dispose()
-        p.dotMat.dispose()
-        p.wash?.geometry.dispose()
-        p.washMat?.dispose()
-        p.engraving.geometry.dispose()
-        p.engraveMat.dispose()
-        for (const n of p.names) {
-          ;(n.yaw.children[0] as Mesh).geometry.dispose()
-          n.mat.dispose()
-        }
-        this.group.remove(p.root)
-      }
-      for (const t of textures) t.dispose()
+    for (const entry of this.cache.values()) {
+      for (const p of entry.plates) this.group.remove(p.root)
+      free(entry)
     }
     this.cache.clear()
     this.plates = []

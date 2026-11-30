@@ -66,7 +66,7 @@ const data: StrataData = {
 |---|---|---|
 | `id` | `string` | **所有层**里都不重复。 |
 | `layer` | `string` | 层的 id。 |
-| `label` | `LocalizedText` | 显示的名字：字符串，或者按语言写（`{ en: 'Order', 'zh-CN': '订单' }`）。没写或写得不对时用 id。 |
+| `label` | `LocalizedText` | 显示的名字：字符串，或者按语言写（`{ en: 'Order', 'zh-CN': '订单' }`）。没写时用 id，不报；写得不对时也用 id，报 `bad-label` 警告。 |
 | `type` | `string?` | 它是什么：`'relation'`、`'table'`、`'field'`，或者你自己的类型。经 `nodeStyles` 决定形状。 |
 | `parent` | `string?` | 包含它的节点（同一层）。见[包含和上卷](#包含和上卷)。 |
 | `groups` | `Record<string, string>?` | 分组维度的 id → 组的 id。一个节点可以在几个维度里各属一组。 |
@@ -85,7 +85,7 @@ const data: StrataData = {
 | `document` | `page` | 否 | — |
 | 其他 | `bead`（圆点） | 否 | — |
 
-用 `nodeStyles` 选项增加或覆盖。形状有 `'bead' | 'octa' | 'tablet' | 'prism' | 'page'`。`childNoun` 是这类节点里收着的东西叫什么，悬停提示用（“22 个字段 · 双击展开”）：写一个词，或者按语言写（顺着语言的回退链找）。不写时提示是“内含 22 项 · 双击展开”。
+用 `nodeStyles` 选项增加或覆盖。形状有 `'bead' | 'octa' | 'tablet' | 'prism' | 'page'`。`childNoun` 是这类节点里收着的东西叫什么，悬停提示用（“22 个字段 · 双击展开”）：写一个词，或者按语言写（和别的 [`LocalizedText`](#多种语言的名字) 一样挑）。不写时提示是“内含 22 项 · 双击展开”。
 
 ```ts
 new Strata(host, {
@@ -132,11 +132,11 @@ type LocalizedText = string | { [locale: string]: string }
 { id: 'tbl:company', layer: 'table', label: 'company' } // 各种语言都一样
 ```
 
-- 对象顺着实例语言的回退链找（`fallbackChain(locale)`：登记的语言、它的回退、……，最后是 `'en'`），都没有就用第一项。所以 `{ 'zh-CN': '顾客' }` 在英文里也显示 `顾客`，而不是 id。
+- 对象先找实例的语言本身，登记没登记都算（`setLocale('fr')` 找得到 `fr`），再找它的基础语言（`fr-CA` 找 `fr`），然后顺着这种语言的回退链找（`fallbackChain(locale)`：登记的语言、它的回退、……，最后是 `'en'`），都没有就用第一项。所以 `{ 'zh-CN': '顾客' }` 在英文里也显示 `顾客`，而不是 id。`pickText(value, locale)` 就是这么挑的。
 - 名字在整理数据时挑（`normalize(data, { locale })`），往后的东西（`Resolved`、`NodeInfo.label`、`LayerInfo.name`、注入的布局、插件）看到的都是字符串。`setLocale` 会重新挑一遍，重画名字、盘边的字和面板；布局、选中、展开、镜头都不动。数据里只有字符串时 `setLocale` 不碰它。
 - `strata.data` 是原样的输入，对象还是对象。自己要从里面拿名字显示，用 `pickText(value, strata.locale)`。
 - 看变化（`kgstrata/diff`）比的是按现在的语言挑出来的名字：字符串和这种语言下同名的对象算一样，换语言永远不算改名。只改了另一种语言的名字，要换到那种语言才看得到。
-- 名字既不是字符串、也不是字符串组成的对象（数字、`null`、空对象、值不是字符串的对象）时报 `bad-label`，换成 id（关系换成 `type`）。
+- 没写名字（字段没写 `label`、组没写 `name`）不算问题：显示 id（关系显示 `type`），和以前一样。写了、但既不是字符串也不是字符串组成的对象（数字、`null`、空对象、有一项不是字符串的对象）时报 `bad-label`，也这样换掉。React 面板用同一条规则，不会出现画面上没有的名字。
 
 ## 包含和上卷
 
@@ -209,7 +209,7 @@ interface DataIssue {
 | `duplicate-relation` | error | 两条关系显式写了相同的 `id`。 | 后面的丢掉。 |
 | `duplicate-relation` | warning | 两条没写 `id` 的关系生成了相同的 id。 | 后面的丢掉。请给它们写上 id。 |
 | `self-relation` | warning | `source === target`。 | 留在数据里，但不会画出来。 |
-| `bad-label` | warning | 节点的 label，层、组、分组维度、关系的名字既不是字符串，也不是“语言 → 字符串”的对象。 | 这一项照用，名字换成 id（关系换成它的 `type`）。 |
+| `bad-label` | warning | 节点的 label，层、组、分组维度、关系的名字写了、但既不是字符串，也不是“语言 → 字符串”的对象。没写不报。 | 这一项照用，名字换成 id（关系换成它的 `type`）。 |
 
 `bad-weight`、`duplicate-relation` 各对应两种情况，`message` 会说是哪一种。消息有英文和简体中文；`code` 不随语言变。
 

@@ -9,6 +9,7 @@ export {
   builtinLocaleOf,
   fallbackChain,
   hasLocale,
+  isLocalizedText,
   localeOf,
   message,
   messagesOf,

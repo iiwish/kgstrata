@@ -136,4 +136,4 @@ Notes:
 
 ## Without rendering
 
-`DARK`, `createTheme`, `backdropOf`, `DeepPartial`, `Theme`, `Locale`, `BuiltinLocale`, `MessageKey`, `Messages`, `MessageOverrides`, `MESSAGES`, `DEFAULT_LOCALE`, `localeOf`, `hasLocale`, `registerLocale`, `fallbackChain`, `builtinLocaleOf`, `messagesOf`, `pickText`, `message` and `StrataError` are all exported from `kgstrata/headless` (and re-exported from `kgstrata`). They are plain data and functions and do not import three.js.
+`DARK`, `createTheme`, `backdropOf`, `DeepPartial`, `Theme`, `Locale`, `BuiltinLocale`, `MessageKey`, `Messages`, `MessageOverrides`, `MESSAGES`, `DEFAULT_LOCALE`, `localeOf`, `hasLocale`, `registerLocale`, `fallbackChain`, `builtinLocaleOf`, `messagesOf`, `pickText`, `isLocalizedText`, `message` and `StrataError` are all exported from `kgstrata/headless` (and re-exported from `kgstrata`). They are plain data and functions and do not import three.js.

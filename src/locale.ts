@@ -255,14 +255,29 @@ function lookup(locale: Locale | undefined, key: MessageKey): string {
   return EN[key]
 }
 
-/** Picks a text for a language (`LocalizedText`: node labels, layer and group names, `NodeStyle.childNoun`): a string is used as is; a language → text record is looked up along the fallback chain, else its first entry. `null` when not given or not text. */
+/** Whether a value is a usable `LocalizedText`: a string, or a plain record with at least one entry whose values are all strings. */
+export function isLocalizedText(value: unknown): value is string | Readonly<Partial<Record<Locale, string>>> {
+  if (typeof value === 'string') return true
+  // 数据是用户给的：null、数字、数组、值不是字符串的对象都可能出现，不当名字
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const vals = Object.values(value)
+  return vals.some((v) => typeof v === 'string') && vals.every((v) => v === undefined || typeof v === 'string')
+}
+
+/**
+ * Picks a text for a language (`LocalizedText`: node labels, layer, group and relation names,
+ * `NodeStyle.childNoun`). A string is used as is. A record is looked up by the language itself (also
+ * when it is not registered: `fr` finds `{ fr: … }`), then its base language (`fr` for `fr-CA`), then
+ * along the fallback chain, else its first entry. `null` when not given or not usable (`isLocalizedText`).
+ */
 export function pickText(value: string | Readonly<Partial<Record<Locale, string>>> | null | undefined, locale: Locale | undefined): string | null {
+  if (!isLocalizedText(value)) return null
   if (typeof value === 'string') return value
-  // 数据是用户给的：null、数字、数组都可能出现，不当名字
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
-  for (const loc of fallbackChain(locale)) if (Object.hasOwn(value, loc) && typeof value[loc] === 'string') return value[loc]!
-  const first = Object.values(value).find((v) => typeof v === 'string')
-  return first ?? null
+  const keys: string[] = []
+  if (locale !== undefined) keys.push(locale, locale.split('-')[0])
+  keys.push(...fallbackChain(locale))
+  for (const k of keys) if (Object.hasOwn(value, k) && typeof value[k] === 'string') return value[k]!
+  return Object.values(value).find((v) => typeof v === 'string') ?? null
 }
 
 /** An error with a machine-readable `code`: branch on `code`; `message` is in the instance's language. */

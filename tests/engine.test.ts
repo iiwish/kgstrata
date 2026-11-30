@@ -268,21 +268,30 @@ describe('语言', () => {
     picked = indexOfNode(s, 'c:order')
     canvasOf(s).fire('pointermove')
     expect(hovers[0]).toMatchObject({ label: 'Order', type: 'entity', layerName: 'Ontology', groupName: 'Sales' })
+    s.select('c:order')
+    const selects: SelectInfo[] = []
+    s.on('select', (e) => selects.push(e))
     calls.length = 0
     s.setLocale('zh-CN')
     expect(layouts).toBe(1)
+    // 指着的、选中的节点按新语言再发一次：面板里存着的名字跟着换，不用等指针动
+    expect(hovers[1]).toMatchObject({ label: '订单', layerName: '本体', groupName: '销售' })
+    expect(selects).toEqual([expect.objectContaining({ source: 'api', pointer: null, node: expect.objectContaining({ id: 'c:order', label: '订单' }) })])
     expect(layers).toEqual([['本体', '物理表']])
     const base = calls.find((c) => c.name === 'setBase')!.args[0] as { plates: { plates: { name: string }[]; groups: { name: string }[] } }
     expect(base.plates.plates.map((p) => p.name)).toEqual(['本体', '物理表'])
     expect(base.plates.groups[0].name).toBe('销售')
     canvasOf(s).fire('pointermove')
-    expect(hovers[1]).toMatchObject({ label: '订单', type: 'entity', layerName: '本体', groupName: '销售' })
+    expect(hovers[2]).toMatchObject({ label: '订单', type: 'entity', layerName: '本体', groupName: '销售' })
     // 只有字符串的数据：换语言不重建
     const plain = new Strata(host)
     plain.setData(small(2))
     calls.length = 0
+    const quiet: unknown[] = []
+    plain.on('hover', (h) => quiet.push(h))
     plain.setLocale('zh-CN')
     expect(calls.filter((c) => c.name === 'setBase')).toEqual([])
+    expect(quiet).toEqual([])
   })
 
   it('登记的语言：缺的键回退；问题描述、悬停的名词跟着它', () => {

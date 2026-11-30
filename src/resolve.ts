@@ -3,7 +3,7 @@
 // normalize 整理（补缺省、丢掉出错的项，别的什么都不丢）；
 // project 按“展开了哪些节点”收起、上卷，按层装好。
 
-import { DEFAULT_LOCALE, message, pickText, type Locale, type MessageKey } from './locale.js'
+import { DEFAULT_LOCALE, isLocalizedText, message, pickText, type Locale, type MessageKey } from './locale.js'
 import { DARK } from './theme.js'
 import type {
   DataIssue,
@@ -57,17 +57,12 @@ export function relationId(r: RelationSpec): string {
   return r.id ?? `${r.source}|${r.type ?? ''}|${r.target}`
 }
 
-/** 名字能不能用：字符串，或者至少有一种语言、每个值都是字符串的普通对象 */
-function isText(value: unknown): value is LocalizedText {
-  if (typeof value === 'string') return true
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-  const vals = Object.values(value)
-  return vals.some((v) => typeof v === 'string') && vals.every((v) => v === undefined || typeof v === 'string')
-}
+/** 名字给了、但给得不对（没给不算：没给就用 id，和 0.3 一样不报） */
+const badText = (value: unknown) => value !== undefined && !isLocalizedText(value)
 
-/** 按语言挑出名字；没给或给得不对是 undefined（调用的地方用缺省的：id、关系的类型） */
+/** 按语言挑出名字；没给或给得不对是 undefined（调用的地方用缺省的：id、关系的类型）。面板也用 pickText，挑法一样 */
 function textIn(value: unknown, locale: Locale | undefined): string | undefined {
-  return isText(value) ? (pickText(value, locale) ?? undefined) : undefined
+  return pickText(value as LocalizedText | undefined, locale) ?? undefined
 }
 
 /** Whether any name is given per language (internal: `setLocale` skips re-normalizing without one). */
@@ -98,11 +93,11 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       warn('duplicate-grouping', { grouping: g.id }, g.id)
       continue
     }
-    if (g.name !== undefined && !isText(g.name)) warn('bad-label', { item: g.id }, g.id)
+    if (badText(g.name)) warn('bad-label', { item: g.id }, g.id)
     const ids = new Set<string>()
     for (const x of g.groups) {
       if (ids.has(x.id)) warn('duplicate-group', { grouping: g.id, group: x.id }, x.id)
-      else if (!isText(x.name)) warn('bad-label', { item: x.id }, x.id)
+      else if (badText(x.name)) warn('bad-label', { item: x.id }, x.id)
       ids.add(x.id)
     }
     groupings.set(g.id, ids)
@@ -115,7 +110,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     if (l.grouping !== undefined && !groupings.has(l.grouping)) warn('unknown-grouping', { layer: l.id, grouping: l.grouping }, l.id)
-    if (!isText(l.name)) warn('bad-label', { item: l.id }, l.id)
+    if (badText(l.name)) warn('bad-label', { item: l.id }, l.id)
     layers.add(l.id)
   }
 
@@ -132,7 +127,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     nodes.set(n.id, { layer: n.layer, parent: n.parent })
-    if (!isText(n.label)) warn('bad-label', { item: n.id }, n.id)
+    if (badText(n.label)) warn('bad-label', { item: n.id }, n.id)
     for (const [dim, gid] of Object.entries(n.groups ?? {})) {
       if (!groupings.get(dim)?.has(gid)) warn('unknown-group', { node: n.id, grouping: dim, group: gid }, n.id)
     }
@@ -172,7 +167,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     rels.add(id)
-    if (r.label !== undefined && !isText(r.label)) warn('bad-label', { item: id }, id)
+    if (badText(r.label)) warn('bad-label', { item: id }, id)
     if (r.source === r.target) warn('self-relation', { relation: id }, id)
     if (r.weight !== undefined && !(Number.isFinite(r.weight) && r.weight > 0)) warn('bad-weight', { relation: id }, id, 'issue.bad-relation-weight')
   }

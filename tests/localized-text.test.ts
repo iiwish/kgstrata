@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildStrataDiff } from '../src/diff'
 import { auditMappings } from '../src/headless'
-import { registerLocale } from '../src/locale'
+import { isLocalizedText, pickText, registerLocale } from '../src/locale'
 import { nodeInfoFrom } from '../src/react/path'
 import { hasLocalizedText, normalize, project, validate } from '../src/resolve'
 import type { PlacedNode, StrataData, StrataLayout } from '../src/types'
@@ -44,6 +44,28 @@ describe('normalize：按语言挑名字', () => {
     registerLocale('labels-test-zh-tw', {}, { fallback: 'zh-CN' })
     expect(normalize(bilingual(), { locale: 'labels-test-zh-tw' }).data.nodes[0].label).toBe('订单')
     expect(normalize(bilingual()).data.nodes[0].label).toBe('Order')
+  })
+
+  it('先找语言本身（没登记的也认）、再找它的基础语言，然后顺着回退链，最后用第一项', () => {
+    const v = { en: 'Company', fr: 'Société', 'zh-CN': '企业' }
+    expect(pickText(v, 'fr')).toBe('Société')
+    expect(pickText(v, 'fr-CA')).toBe('Société')
+    expect(pickText(v, 'de')).toBe('Company')
+    expect(pickText({ 'zh-CN': '企业' }, 'de')).toBe('企业')
+    const d = bilingual()
+    d.nodes[0].label = v
+    expect(normalize(d, { locale: 'fr' }).data.nodes[0].label).toBe('Société')
+  })
+
+  it('没写名字：用 id，不报（和 0.3 一样）', () => {
+    const d = bilingual()
+    delete (d.nodes[2] as { label?: unknown }).label
+    delete (d.groupings![0].groups[0] as { name?: unknown }).name
+    delete d.groupings![0].name
+    expect(validate(d).filter((i) => i.code === 'bad-label')).toEqual([])
+    const n = normalize(d).data
+    expect(n.nodes[2].label).toBe('tbl:orders')
+    expect(n.groups[0].name).toBe('sales')
   })
 
   it('名字给得不对：validate 报 bad-label（警告），整理时用 id；关系用类型', () => {
@@ -112,6 +134,14 @@ describe('看变化：两版用同一种语言挑名字', () => {
 })
 
 describe('别的地方的名字', () => {
+  it('坏掉的对象（有一项不是字符串）：面板和画面一样用 id', () => {
+    const d = bilingual()
+    d.nodes[0].label = { en: 'B', 'zh-CN': 1 } as never
+    expect(isLocalizedText(d.nodes[0].label)).toBe(false)
+    expect(normalize(d).data.nodes[0].label).toBe('c:order')
+    expect(nodeInfoFrom(d, 'en')('c:order').label).toBe('c:order')
+  })
+
   it('nodeInfoFrom（路径面板）按给的语言挑节点名、层名', () => {
     expect(nodeInfoFrom(bilingual(), 'zh-CN')('c:order')).toEqual({ label: '订单', layer: '本体' })
     expect(nodeInfoFrom(bilingual())('c:order')).toEqual({ label: 'Order', layer: 'Ontology' })
