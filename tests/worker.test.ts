@@ -383,6 +383,31 @@ describe('Strata.setData：大图在后台布局', () => {
     s.dispose()
   })
 
+  it('算的时候换了语言：换上时按语言给的名字是新语言的；前一张图的名字也跟着换', async () => {
+    const bilingual = () => {
+      const d = small(3)
+      d.layers[0].name = { en: 'Metrics', 'zh-CN': '指标' }
+      d.nodes.find((n) => n.id === 'c:order')!.label = { en: 'Order', 'zh-CN': '订单' }
+      return d
+    }
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(bilingual())
+    await flush()
+    const model = () => (s as unknown as { core: { model: { data: { layers: { name: string; nodes: { id: string; label: string }[] }[] } } } }).core.model
+    expect(model().data.layers[0].name).toBe('Metrics')
+    // 第二份数据还在后台算：这时换语言，画着的那张先换名字，算好换上的那张也是新语言的
+    s.setData(bilingual())
+    expect(s.layoutInfo?.pending).toBe(true)
+    s.setLocale('zh-CN')
+    expect(model().data.layers[0].name).toBe('指标')
+    await flush()
+    expect(s.layoutInfo?.pending).toBe(false)
+    expect(model().data.layers[0].name).toBe('指标')
+    expect(model().data.layers.flatMap((l) => l.nodes).find((n) => n.id === 'c:order')!.label).toBe('订单')
+    expect(s.layers[0].name).toBe('指标')
+    s.dispose()
+  })
+
   it('文档里缓存布局的写法（resolve + layoutStrata，半径按最大的层算）和引擎自己算的一样', () => {
     const d = stress(400)
     const s = new Strata(host, { layoutWorker: false })
