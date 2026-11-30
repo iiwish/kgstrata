@@ -152,7 +152,7 @@ export class Styler {
       const gc = n.group >= 0 ? m.groupColors[n.group] : color
       const k = this.nodeK[n.layer]
       const alpha = n.mag <= 1 ? 1 : n.mag === 2 ? Math.max(0.7, Math.pow(k, 0.25)) : Math.max(0.42, Math.sqrt(k))
-      return { ...rest, alpha, color, edge: mixHex(theme.line, color, theme.lineTint), map: mixHex(theme.line, color, 0.55), glow: mixHex(gc, color, 0.25), ringColor: mixHex(color, '#ffffff', 0.4), litColor: mixHex(color, '#ffffff', 0.18) }
+      return { ...rest, alpha, color, edge: mixHex(theme.line, color, theme.lineTint), map: mixHex(theme.line, color, 0.55), glow: mixHex(gc, color, 0.25), ringColor: mixHex(color, theme.highlight, 0.4), litColor: mixHex(color, theme.highlight, 0.18) }
     })
     this.halos = base.nodes.map((n) => ({ color: '#ffffff', alpha: 0, size: theme.haloSize[n.mag] }))
     this.rings = base.nodes.map(() => ({ color: theme.accent, alpha: 0 }))
@@ -355,7 +355,8 @@ export class Styler {
         halo *= 0.2
         lab = 0
       } else if (layerOn < 1) {
-        intensity *= 0.6 + 0.4 * layerOn
+        // 配角层再退一步（theme.recede；夜景是 1，不变）
+        intensity *= (0.6 + 0.4 * layerOn) * (theme.recede + (1 - theme.recede) * layerOn)
         halo *= layerOn
       }
       if (side > 0 && !lit[i] && order[i] === 0) {
@@ -377,7 +378,7 @@ export class Styler {
       o.ring = ring > 0 ? rg : null
       const lb = o.label!
       lb.text = m.specs[i].label
-      lb.color = order[i] > 0 || lit[i] === 2 ? '#ffffff' : lit[i] === 1 ? theme.label.primary : r.labelColor
+      lb.color = order[i] > 0 || lit[i] === 2 ? theme.highlight : lit[i] === 1 ? theme.label.primary : r.labelColor
       lb.alpha = lab
       // 字号按半号取整：连续变化时不会每一帧都重新排字
       lb.size = r.labelSize - Math.round(Math.min(side, 1) * 3) / 2
@@ -481,7 +482,7 @@ export class Styler {
       if (s.focusLayer !== null && (a.layer !== s.focusLayer || b.layer !== s.focusLayer)) {
         alpha *= 0.15
         flow = 0
-      } else if (la < 1) alpha *= e.kind === 'cross' ? 1 : la
+      } else if (la < 1) alpha *= e.kind === 'cross' ? 1 : la * (theme.recede + (1 - theme.recede) * la)
       o.alpha = alpha
       o.width = width
       o.intensity = intensity

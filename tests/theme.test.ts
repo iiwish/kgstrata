@@ -13,7 +13,8 @@ import { Nodes } from '../src/renderer/nodes'
 import { Plates } from '../src/renderer/plates'
 import { normalize, project } from '../src/resolve'
 import { Styler } from '../src/styler'
-import { DARK, backdropOf, createTheme } from '../src/theme'
+import { DARK, LIGHT, backdropOf, createTheme, inkOf } from '../src/theme'
+import { createInk } from '../src/renderer/ink'
 
 // 主题按实例：createTheme 的结果互不相干；雾一个渲染器一份。
 // 要 WebGL 上下文的部分（整个 StrataRenderer 跑起来、两个实例同时画）在这里测不了，只测不碰上下文的那些零件。
@@ -104,13 +105,81 @@ describe('主题', () => {
   })
 })
 
+describe('亮色主题', () => {
+  it("scheme: 'light' 盖在 LIGHT 上；别的覆盖照常；不写还是 DARK", () => {
+    expect(createTheme({ scheme: 'light' })).toEqual(LIGHT)
+    expect(Object.isFrozen(LIGHT)).toBe(true)
+    const t = createTheme({ scheme: 'light', accent: '#ff0000' })
+    expect(t.accent).toBe('#ff0000')
+    expect(t.palette).toEqual(LIGHT.palette)
+    expect(t.diffScheme).toBe('light')
+    // 亮色里只给 background：渐变照样按它推
+    expect(createTheme({ scheme: 'light', background: '#ffffff' }).backdrop).toEqual(backdropOf('#ffffff'))
+    expect(createTheme().scheme).toBe('dark')
+  })
+
+  it('inkOf：为暗底挑的浅色压深、色相不变；够深的原样；认不得的原样', () => {
+    const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0) / 255
+    for (const c of DARK.palette) {
+      const ink = inkOf(c)
+      expect(lum(ink)).toBeLessThan(lum(c))
+      expect(lum(ink)).toBeLessThan(0.6)
+    }
+    // 蓝还是蓝
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(inkOf('#58c6ff').slice(i, i + 2), 16))
+    expect(b).toBeGreaterThan(g)
+    expect(g).toBeGreaterThan(r)
+    // 压过的再压一遍不动
+    for (const c of LIGHT.palette) expect(inkOf(c)).toBe(c)
+    expect(LIGHT.palette).toEqual(DARK.palette.map(inkOf))
+    expect(inkOf('#333333')).toBe('#333333')
+    expect(inkOf('rgb(1, 2, 3)')).toBe('rgb(1, 2, 3)')
+  })
+
+  it('recede：配角层的节点和层内的线再退一步，跨层的线不动；能自己设；夜景不变', () => {
+    const r = project(normalize(small(2)).data)
+    const lay = layoutStrata(r, { radius: 26 })
+    // 第 0 层是主角，第 1 层是配角
+    const state = { hover: -1, selected: -1, focusLayer: null, stage: { levels: [1, 0.5], sides: [0, 1] }, spot: null, group: -1, time: 0 }
+    const looksOf = (theme: Parameters<typeof buildModel>[2]) => {
+      const m = buildModel(r, lay, theme)
+      const L = new Styler(m).resolve(state)
+      const side = m.base.nodes.findIndex((n) => n.layer === 1)
+      const inner = m.base.edges.findIndex((e) => e.kind !== 'cross' && m.base.nodes[e.s].layer === 1)
+      const cross = m.base.edges.findIndex((e) => e.kind === 'cross')
+      return { node: L.nodes[side].intensity, inner: L.edges[inner].alpha, cross: L.edges[cross].alpha }
+    }
+    const dark = looksOf(DARK)
+    const light = looksOf(LIGHT)
+    const mine = looksOf(createTheme({ scheme: 'light', recede: 0.8 }))
+    expect(createTheme({ scheme: 'light', recede: 0.8 }).recede).toBe(0.8)
+    // recede 0.4、分量 0.5：再乘 0.7
+    expect(light.node).toBeCloseTo(dark.node * 0.7, 5)
+    expect(light.inner).toBeCloseTo(dark.inner * 0.7, 5)
+    expect(light.cross).toBeCloseTo(dark.cross, 5)
+    expect(mine.node).toBeCloseTo(dark.node * 0.9, 5)
+    expect(looksOf(createTheme({ recede: 1 }))).toEqual(dark)
+  })
+
+  it('模型里的组色：亮色下压深，夜景原样', () => {
+    const r = project(normalize(small(2)).data)
+    const lay = layoutStrata(r, { radius: 26 })
+    const dark = buildModel(r, lay)
+    const light = buildModel(r, lay, LIGHT)
+    expect(dark.groupColors).toEqual(r.groups.map((g) => g.color))
+    expect(light.groupColors).toEqual(r.groups.map((g) => inkOf(g.color)))
+    expect(light.renderer.plates.groups.map((g) => g.color)).toEqual(light.groupColors)
+  })
+})
+
 describe('雾：一个渲染器一份', () => {
   /** 一个渲染器里挂雾的四样材质 */
   function parts(fog: Fog) {
-    const nodes = new Nodes(fog)
-    const edges = new Edges(fog)
-    const marks = new Marks(fog, 16)
-    const plates = new Plates(DARK, fog)
+    const ink = createInk(DARK)
+    const nodes = new Nodes(fog, ink)
+    const edges = new Edges(fog, ink)
+    const marks = new Marks(fog, ink, 16)
+    const plates = new Plates(DARK, fog, ink)
     const uniforms = [
       (nodes.mesh.material as ShaderMaterial).uniforms,
       edges.material.uniforms,

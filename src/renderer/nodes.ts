@@ -1,6 +1,7 @@
 import { type BufferGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
 import type { Fog } from './fog.js'
+import type { Ink } from './ink.js'
 import type { BaseNode, NodeLook, NodeShape } from '../types.js'
 
 // 节点：面向镜头的光点。形状在片元里按距离场画（圆、菱形、六边形、扁板、四芒星），
@@ -30,6 +31,7 @@ const vertex = /* glsl */ `
   attribute vec4 iParams; // 亮度、透明度、幽灵、形状
   attribute float iSize;  // 光点半径（世界单位）
   uniform float uViewHeight;
+  uniform float uInk;
   varying vec2 vUv;
   varying vec3 vColor;
   varying vec4 vParams;
@@ -37,9 +39,11 @@ const vertex = /* glsl */ `
   void main() {
     vec4 mv = viewMatrix * vec4(iCenter, 1.0);
     vDepth = -mv.z;
-    float px = iSize * projectionMatrix[1][1] / max(vDepth, 0.001) * uViewHeight * 0.5;
+    // 暗底上的节点外面有一圈光，看着比实际大；纸上没有，画大一点补回来
+    float size = iSize * (1.0 + 0.14 * uInk);
+    float px = size * projectionMatrix[1][1] / max(vDepth, 0.001) * uViewHeight * 0.5;
     float k = iSize > 0.0 ? max(1.0, ${MIN_PX.toFixed(1)} / max(px, 1e-4)) : 0.0;
-    mv.xy += position.xy * iSize * k * ${EXTENT.toFixed(2)};
+    mv.xy += position.xy * size * k * ${EXTENT.toFixed(2)};
     vUv = position.xy * ${EXTENT.toFixed(2)};
     vColor = iColor;
     vParams = iParams;
@@ -49,6 +53,8 @@ const vertex = /* glsl */ `
 const fragment = /* glsl */ `
   uniform float uFogNear;
   uniform float uFogFar;
+  uniform float uInk;
+  uniform vec3 uPaper;
   varying vec2 vUv;
   varying vec3 vColor;
   varying vec4 vParams;
@@ -84,6 +90,25 @@ const fragment = /* glsl */ `
       a = (1.0 - smoothstep(0.0, aa * 1.5 + 0.05, abs(d + 0.08))) * 0.45 * vParams.y;
     }
     float fog = smoothstep(uFogNear, uFogFar, vDepth);
+    if (uInk > 0.5) {
+      // 纸上着墨：一个平的色点，边上略深一圈。亮度当“存在感”用：不到 1 的淡进纸里，超过 1 的（被点亮）墨更重
+      float p = clamp(vParams.x, 0.0, 1.0);
+      float over = clamp(vParams.x - 1.0, 0.0, 1.0);
+      // 平涂的色点，外沿一圈深一档的细边：浅底上靠它把形状立住（暗底上是靠光）
+      float line = smoothstep(-0.26 - aa, -0.26 + aa, d);
+      vec3 ink = vColor * (1.0 - 0.3 * line) * (1.0 - 0.35 * over);
+      c = mix(uPaper, ink, p);
+      if (shape == 3) {
+        // 扁板（表）：浅底深边
+        float border = 1.0 - smoothstep(aa, aa * 2.0 + 0.07, abs(d + 0.14));
+        c = mix(uPaper, vColor * (1.0 - 0.5 * over), (0.2 + 0.8 * border) * p);
+      }
+      if (vParams.z > 0.5) c = vColor;
+      // 柔边在纸上是一圈脏：收窄
+      a = (vParams.z > 0.5 ? a : core * vParams.y);
+      gl_FragColor = vec4(mix(c, uPaper, fog * 0.6), a);
+      return;
+    }
     // 不用叠加混合：几千个节点挤在一起时前面的盖住后面的，不会加成一片白
     gl_FragColor = vec4(c * (1.0 - fog * 0.8), a);
   }`
@@ -99,9 +124,9 @@ export class Nodes {
   private geo = new InstancedBufferGeometry()
 
   /** fog：渲染器那一份雾，材质直接挂它的 uniform */
-  constructor(fog: Fog) {
+  constructor(fog: Fog, ink: Ink) {
     this.material = new ShaderMaterial({
-      uniforms: { uViewHeight: { value: 1 }, uFogNear: fog.uFogNear, uFogFar: fog.uFogFar },
+      uniforms: { uViewHeight: { value: 1 }, uFogNear: fog.uFogNear, uFogFar: fog.uFogFar, uInk: ink.uInk, uPaper: ink.uPaper },
       vertexShader: vertex,
       fragmentShader: fragment,
       transparent: true,

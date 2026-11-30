@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { pickText, type Strata, type StrataOptions } from 'kgstrata'
+import { inkOf, pickText, type Strata, type StrataOptions } from 'kgstrata'
 import { auditPlugin, type AuditApi } from 'kgstrata/audit'
 import { diffPlugin, type DiffApi, type StrataDiff } from 'kgstrata/diff'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
@@ -43,7 +43,10 @@ function langHref(lang: DemoLang) {
   return `?${q}`
 }
 // 节点画成什么样按类型配：数据里只写 type。内置了 relation、table、metric 等几种，这里补上看板
+// ?theme=light 用亮色主题打开；右上角的按钮当场切换
+const START_LIGHT = QUERY.get('theme') === 'light'
 const OPTIONS: StrataOptions = {
+  theme: START_LIGHT ? { scheme: 'light' } : undefined,
   hero: QUERY.get('hero') ?? undefined,
   follow: QUERY.get('follow') === '1',
   hidden: (QUERY.get('hidden') ?? '').split(',').filter(Boolean),
@@ -63,6 +66,14 @@ export function App() {
   const [diff, setDiff] = useState<StrataDiff | null>(null)
   // 布局在后台算的时候标一下；大图算好了标出用了多久
   const layout = useStrataState(engine, 'layout')
+  const [light, setLight] = useState(START_LIGHT)
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark'
+  }, [light])
+  const toggleTheme = () => {
+    engine?.setTheme(light ? {} : { scheme: 'light' })
+    setLight(!light)
+  }
   const data = useMemo(() => (STRESS ? stress(STRESS, LANG) : layered(LAYERS, LANG)), [])
   // 看变化：在当前这份数据上做一组改动（大图用两层的那份演示）
   const versions = useMemo(() => {
@@ -167,6 +178,9 @@ export function App() {
         <nav className="langs" aria-label={ZH ? '语言' : 'Language'}>
           <a href={langHref('zh')} aria-current={ZH ? 'true' : undefined}>中文</a>
           <a href={langHref('en')} aria-current={ZH ? undefined : 'true'}>EN</a>
+          <button className="theme-toggle" onClick={toggleTheme} aria-pressed={light}>
+            {light ? (ZH ? '夜景' : 'Dark') : ZH ? '亮色' : 'Light'}
+          </button>
         </nav>
 
         <nav className="modes" role="tablist">
@@ -208,7 +222,8 @@ export function App() {
             <ul>
               {(legend?.groups ?? GROUPS).map((g) => (
                 <li key={g.id} onMouseEnter={() => engine?.highlightGroup(`${coloring}/${g.id}`)} onMouseLeave={() => engine?.highlightGroup(null)}>
-                  <i style={{ background: g.color, boxShadow: `0 0 10px ${g.color}` }} />
+                  {/* 亮色下图里的组色是压深过的（inkOf）：图例跟着 */}
+                  <i style={light ? { background: g.color && inkOf(g.color) } : { background: g.color, boxShadow: `0 0 10px ${g.color}` }} />
                   {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
                 </li>
               ))}

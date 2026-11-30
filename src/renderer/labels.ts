@@ -75,6 +75,7 @@ const vertex = /* glsl */ `
 const fragment = /* glsl */ `
   uniform sampler2D uAtlas;
   uniform vec3 uHalo;
+  uniform float uInk;
   varying vec2 vUv;
   varying vec3 vColor;
   varying float vAlpha;
@@ -84,6 +85,8 @@ const fragment = /* glsl */ `
     float halo = t.g;
     float a = max(fill, halo * 0.82) * vAlpha;
     if (a < 0.004) discard;
+    // 纸上的深字：颜色在线性空间里混，抗锯齿的半透边会偏白，字显得又细又灰。把覆盖率按显示的伽马校回去
+    if (uInk > 0.5) fill = 1.0 - pow(1.0 - fill, 2.2);
     gl_FragColor = vec4(mix(uHalo, vColor, fill), a);
     #include <colorspace_fragment>
   }`
@@ -188,7 +191,7 @@ export class Labels {
     geo.setAttribute('iAlpha', this.alphaAttr)
     const halo = rgb(theme.label.halo)
     const mat = new ShaderMaterial({
-      uniforms: { uAtlas: { value: this.texture }, uResolution: { value: new Vector2(1, 1) }, uHalo: { value: new Color().setRGB(halo[0], halo[1], halo[2]) } },
+      uniforms: { uAtlas: { value: this.texture }, uResolution: { value: new Vector2(1, 1) }, uHalo: { value: new Color().setRGB(halo[0], halo[1], halo[2]) }, uInk: { value: theme.scheme === 'light' ? 1 : 0 } },
       vertexShader: vertex,
       fragmentShader: fragment,
       transparent: true,

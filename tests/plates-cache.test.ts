@@ -6,6 +6,7 @@ import { createFog } from '../src/renderer/fog'
 import { PLATE_CACHE, Plates } from '../src/renderer/plates'
 import { normalize, project } from '../src/resolve'
 import { DARK } from '../src/theme'
+import { createInk } from '../src/renderer/ink'
 
 // 盘面的缓存：每份输入建一次，只留最近的几份。换语言、展开都会出新的一份，不能一直攒着
 
@@ -25,7 +26,7 @@ describe('盘面的缓存', () => {
     const r = project(normalize(small(2)).data)
     const lay = layoutStrata(r, { radius: 26 })
     const inputs = Array.from({ length: 5 }, () => buildModel(r, lay).renderer.plates)
-    const plates = new Plates(DARK, createFog(70, 190))
+    const plates = new Plates(DARK, createFog(70, 190), createInk(DARK))
     plates.build(inputs[0], 1)
     const first = (plates as unknown as { textures: { dispose: () => void }[] }).textures
     const disposed = vi.fn()

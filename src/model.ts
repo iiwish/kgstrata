@@ -1,6 +1,6 @@
 import { mixHex } from './color.js'
 import { childSections } from './layout/children.js'
-import { DARK, type Theme } from './theme.js'
+import { DARK, inkOf, type Theme } from './theme.js'
 import type { BaseEdge, BaseNode, LinkClass, NodeShape, PlacedNode, Resolved, ResolvedNode, StrataLayout } from './types.js'
 import type { RendererBase } from './renderer/index.js'
 
@@ -171,7 +171,8 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     edgeAt.set(`${e.s},${e.t}`, i)
     if (!edgeAt.has(`${e.t},${e.s}`)) edgeAt.set(`${e.t},${e.s}`, i)
   })
-  const groupColors = data.groups.map((g) => g.color)
+  // 亮色：为暗底挑的颜色（数据里写的、DARK 色板里取的）压深到纸上站得住
+  const groupColors = data.groups.map((g) => (theme.scheme === 'light' ? inkOf(g.color) : g.color))
   const anchor = Math.max(layout.anchor, 0)
   const renderer: RendererBase = {
     nodes,
@@ -180,7 +181,7 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     anchor,
     plates: {
       anchor,
-      groups: data.groups.map((g, gi) => ({ color: g.color, name: g.name, angle: layout.groups[gi]?.angle ?? 0 })),
+      groups: data.groups.map((g, gi) => ({ color: groupColors[gi], name: g.name, angle: layout.groups[gi]?.angle ?? 0 })),
       // 疆域（领域名写在哪）按布局的分组；基准层换了着色的分组时，领域名退成灰的：它说的是“在哪”，不再是“什么颜色”
       territories: [...new Set(data.layers[anchor]?.nodes.map((n) => layout.nodes.get(n.id)?.group ?? -1).filter((g) => g >= 0))],
       greyNames: data.layers[anchor] !== undefined && coloring[anchor] !== data.layers[anchor].grouping,

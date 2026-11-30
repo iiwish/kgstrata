@@ -191,7 +191,7 @@ interface Inset { top?: number; right?: number; bottom?: number; left?: number }
 |---|---|---|
 | `setLocale(locale: Locale, messages?)` | `void` | 换语言；给了 `messages` 连文案覆盖一起换。之后的问题描述、报错、悬停提示的名词、React 面板跟着换。按语言给的名字（[`LocalizedText`](data.zh-CN.md#多种语言的名字)）重新挑、重画，不重新布局；选中、展开、镜头都不动。发 `locale`；有这样的名字时还发 `layers`，并对指着的、选中的节点按新名字再发一次 `hover`、`select`（source 是 `'api'`；模式接管时不发）。看变化插件没指定语言时按新语言重新比一遍。已经返回过的问题不会改。 |
 | `text(key: MessageKey, vars?)` | `string` | 按实例的语言和覆盖取一条字。 |
-| `setTheme(overrides: DeepPartial<Theme>)` | `void` | 换主题。`overrides` 和选项一样盖在 `DARK` 上（`setTheme({})` 就回到 `DARK`）。重建清屏色、背景、盘面、标签图集、节点和线的颜色（组的颜色按新色板重取）。布局、选中、隐藏的层、展开的节点、镜头都不动。插件的 `onChange` 收到 `'theme'`；发 `theme`。 |
+| `setTheme(overrides: DeepPartial<Theme>)` | `void` | 换主题。`overrides` 和选项一样盖在 `DARK` 上（写了 `scheme: 'light'` 就盖在 `LIGHT` 上）（`setTheme({})` 就回到 `DARK`）。重建清屏色、背景、盘面、标签图集、节点和线的颜色（组的颜色按新色板重取）。布局、选中、隐藏的层、展开的节点、镜头都不动。插件的 `onChange` 收到 `'theme'`；发 `theme`。 |
 | `setLabels(labels: LabelOptions)` | `void` | 换名字的规则（`setLabels({})` 回到处处 `auto`）。下一帧生效；布局、选中、镜头都不动。见[名字](#名字)。 |
 
 ### 视图状态

@@ -471,7 +471,7 @@ function looksOf(st: AuditState, time: number): Looks {
       o.intensity = core ? 1.3 : 1.12
       o.alpha = 1
       lb.alpha = 1
-      lb.color = '#ffffff'
+      lb.color = theme.highlight
       lb.weight = core ? 600 : 500
       lb.priority = core ? 4 : 3
       o.halo = { color: o.color, alpha: core ? 0.3 : 0.18, size: theme.haloSize[m.base.nodes[i].mag] }

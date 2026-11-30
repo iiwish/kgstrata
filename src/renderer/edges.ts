@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  NormalBlending,
   BufferGeometry,
   DoubleSide,
   DynamicDrawUsage,
@@ -12,6 +13,7 @@ import {
 } from 'three'
 import { rgb } from '../color.js'
 import type { Fog } from './fog.js'
+import type { Ink } from './ink.js'
 import type { EdgeLook } from '../types.js'
 
 // 边：实例化的带子。弧线在顶点着色器里按二次贝塞尔算，宽度按屏幕像素；
@@ -28,6 +30,7 @@ const vertex = /* glsl */ `
   attribute vec4 iFlow;         // 进度、从终点算、彗星强度、相位
   attribute float iArc;
   uniform vec2 uResolution;
+  uniform float uInk;
   varying float vT;
   varying float vSide;
   varying vec3 vColor;
@@ -51,13 +54,16 @@ const vertex = /* glsl */ `
     vec2 sp = cp.xy / cp.w * uResolution;
     vec2 dir = normalize((cq.xy / cq.w - c0.xy / c0.w) * uResolution + vec2(1e-6));
     vec2 nrm = vec2(-dir.y, dir.x);
-    float w = iStyle.y + 1.0; // 多留 1px 做抗锯齿：芯是 iStyle.y 宽，两边各半个像素的过渡
+    // 纸上的线没有光晕撑着，同样的像素宽显得细：加一点
+    float wide = iStyle.y + uInk * 0.35;
+    float w = wide + 1.0; // 多留 1px 做抗锯齿：芯是 iStyle.y 宽，两边各半个像素的过渡
     cp.xy += nrm * aT.y * w / uResolution * cp.w;
     gl_Position = cp;
     vT = t;
     vSide = aT.y;
     vColor = mix(iColorA, iColorB, t);
     vStyle = iStyle;
+    vStyle.y = wide;
     vFlow = iFlow;
     vLen = distance(iA, iB) + abs(iArc);
     vDepth = cp.w;
@@ -67,6 +73,7 @@ const fragment = /* glsl */ `
   uniform float uTime;
   uniform float uFogNear;
   uniform float uFogFar;
+  uniform float uInk;
   varying float vT;
   varying float vSide;
   varying vec3 vColor;
@@ -84,6 +91,30 @@ const fragment = /* glsl */ `
     float edge = 1.0 - smoothstep(core, 1.0, abs(vSide));
     float a = vStyle.x * edge;
     vec3 c = vColor * vStyle.w;
+    if (uInk > 0.5) {
+      // 纸上着墨：颜色不变，轻重都在透明度上；亮度超过 1 的线墨更重。叠加混合里淡淡一条在暗底上看得见，纸上要重一些
+      float over = clamp(vStyle.w - 1.0, 0.0, 1.0);
+      vec3 ink = vColor * (1.0 - 0.35 * over);
+      // 混合在线性空间里做：浅底上的深线按同样的透明度会淡得多，按显示的伽马校回去（抗锯齿的边也一起）
+      float al = 1.0 - pow(1.0 - clamp(vStyle.x * min(vStyle.w, 1.0), 0.0, 1.0) * edge, 2.6);
+      if (vFlow.z > 0.0) {
+        float period = 6.0 + fract(vFlow.w * 7.3) * 5.0;
+        float head = fract(uTime / period + vFlow.w) * 3.0 - 1.0;
+        float d = vT - head;
+        float k = d > 0.0 ? exp(-d * d / 0.0006) : exp(d / 0.09) * 0.75;
+        k = clamp(k * vFlow.z, 0.0, 1.0);
+        ink = mix(ink, vColor * 0.5, k);
+        al = max(al, k * edge);
+      }
+      if (prog < 0.999) {
+        float tip = exp(-pow((t - prog) / 0.025, 2.0));
+        ink = mix(ink, vColor * 0.5, tip);
+        al = max(al, tip * edge);
+      }
+      float fogI = smoothstep(uFogNear, uFogFar, vDepth);
+      gl_FragColor = vec4(ink, al * (1.0 - fogI * 0.75));
+      return;
+    }
     // 彗星：大部分时间不在边上，所以是“偶尔滑过一颗”；头亮、尾巴拖在后面
     if (vFlow.z > 0.0) {
       float period = 6.0 + fract(vFlow.w * 7.3) * 5.0;
@@ -118,7 +149,7 @@ export class Edges {
   readonly material: ShaderMaterial
 
   /** fog：渲染器那一份雾，材质直接挂它的 uniform */
-  constructor(fog: Fog) {
+  constructor(fog: Fog, ink: Ink) {
     this.geo = new InstancedBufferGeometry()
     const ts: number[] = []
     const pos: number[] = []
@@ -141,12 +172,13 @@ export class Edges {
         uTime: { value: 0 },
         uFogNear: fog.uFogNear,
         uFogFar: fog.uFogFar,
+        uInk: ink.uInk,
       },
       vertexShader: vertex,
       fragmentShader: fragment,
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      blending: ink.uInk.value ? NormalBlending : AdditiveBlending,
       // 带子在屏幕空间里展开，绕向随方向变，两面都画
       side: DoubleSide,
     })
@@ -178,6 +210,11 @@ export class Edges {
     this.geo.setAttribute('iFlow', this.flow)
     this.geo.setAttribute('iArc', this.arc)
     this.capacity = cap
+  }
+
+  /** 换主题后：混合方式跟着画法走 */
+  setInk(ink: Ink) {
+    this.material.blending = ink.uInk.value ? NormalBlending : AdditiveBlending
   }
 
   setResolution(w: number, h: number) {

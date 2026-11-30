@@ -9,6 +9,7 @@ import type { BaseEdge, BaseNode, EdgeLook, LabelLook, Looks } from '../types.js
 import { CameraRig } from './camera.js'
 import { Edges } from './edges.js'
 import { createFog, placeFog, type Fog } from './fog.js'
+import { createInk, setInk, type Ink } from './ink.js'
 import { Labels, MAX_SHOWN, MAX_WIDTH, type LabelItem } from './labels.js'
 import { MARK, Marks } from './marks.js'
 import { Nodes, drawnRadius, shrink } from './nodes.js'
@@ -76,6 +77,8 @@ export class StrataRenderer {
   private _theme: Theme
   /** 这个渲染器自己的雾：所有材质挂的是这一份的 uniform，和同一页上别的实例互不相干 */
   readonly fog: Fog
+  /** 画法（发光 / 着墨）和纸的颜色：所有材质共用 */
+  private readonly ink: Ink
   private composer: EffectComposer
   private bloom: UnrealBloomPass
   private passes: { dispose(): void }[] = []
@@ -119,10 +122,11 @@ export class StrataRenderer {
     this.gl = createGL(opts.locale)
     const theme = (this._theme = opts.theme ?? DARK)
     this.fog = createFog(theme.fog.near, theme.fog.far)
-    this.plates = new Plates(theme, this.fog)
-    this.nodes = new Nodes(this.fog)
-    this.marks = new Marks(this.fog, 8192)
-    this.edges = new Edges(this.fog)
+    this.ink = createInk(theme)
+    this.plates = new Plates(theme, this.fog, this.ink)
+    this.nodes = new Nodes(this.fog, this.ink)
+    this.marks = new Marks(this.fog, this.ink, 8192)
+    this.edges = new Edges(this.fog, this.ink)
     this.labels = new Labels(theme, 8000)
     this.backdrop = makeBackdrop(theme)
     this.gl.outputColorSpace = SRGBColorSpace
@@ -148,6 +152,8 @@ export class StrataRenderer {
     this.composer.addPass(this.bloom)
     this.composer.addPass(output)
     this.passes = [renderPass, this.bloom, output]
+    // 纸上没有光：亮色不泛光
+    this.bloom.enabled = theme.scheme !== 'light'
   }
 
   /** 这个渲染器现在用的主题 */
@@ -162,6 +168,10 @@ export class StrataRenderer {
   setTheme(theme: Theme) {
     if (this.disposed) return
     this._theme = theme
+    setInk(this.ink, theme)
+    this.edges.setInk(this.ink)
+    this.marks.setInk(this.ink)
+    this.bloom.enabled = theme.scheme !== 'light'
     this.gl.setClearColor(new Color(theme.background), 1)
     this.backdrop.dispose()
     this.backdrop = makeBackdrop(theme)
@@ -190,7 +200,7 @@ export class StrataRenderer {
     if (base.nodes.length * 4 > this.marks.capacity) {
       this.scene.remove(this.marks.mesh)
       this.marks.dispose()
-      this.marks = new Marks(this.fog, base.nodes.length * 4 + 512)
+      this.marks = new Marks(this.fog, this.ink, base.nodes.length * 4 + 512)
       this.scene.add(this.marks.mesh)
     }
     this.nodes.build(base.nodes)

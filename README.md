@@ -176,7 +176,6 @@ Full reference: [docs/data.md](docs/data.md).
 Not done yet:
 
 - Paths side by side: the ontology path above, the matching join path below.
-- A light theme. Only the dark theme exists; all its colours can be overridden.
 
 ## Contributing
 

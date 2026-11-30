@@ -21,7 +21,7 @@ export {
   type MessageOverrides,
   type Messages,
 } from './locale.js'
-export { DARK, backdropOf, createTheme, type DeepPartial, type Theme } from './theme.js'
+export { DARK, LIGHT, backdropOf, createTheme, inkOf, type DeepPartial, type Theme } from './theme.js'
 export { layoutStrata, placeChildren, unionData } from './layout/index.js'
 // 布局的存取：算好的布局存成 JSON、拿回来交给 StrataOptions.layout
 export { checkLayout, layoutFromJSON, layoutToJSON } from './layout-io.js'
