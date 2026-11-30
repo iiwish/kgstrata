@@ -1,4 +1,5 @@
 import { mixHex } from './color.js'
+import { childSections } from './layout/children.js'
 import { DARK, type Theme } from './theme.js'
 import type { BaseEdge, BaseNode, LinkClass, NodeShape, PlacedNode, Resolved, ResolvedNode, StrataLayout } from './types.js'
 import type { RendererBase } from './renderer/index.js'
@@ -59,6 +60,56 @@ export function colorGroupings(data: Resolved, colorBy: Readonly<Record<string, 
   })
 }
 
+/**
+ * 展开出来的子节点（字段）的颜色，按卡片的规则，默认和 colorBy 一样：
+ * 自己在着色分组里有组的用自己的；映射出去的取它映射到的那个节点现在画的颜色；外键取父节点现在画的颜色；其余没有组（灰）。
+ * 父节点先定好再定子节点（按深度一层一层来），映射到的节点是顶层节点，颜色已经定了
+ */
+function childColours(data: Resolved, nodes: BaseNode[], index: Map<string, number>, coloring: (string | undefined)[]) {
+  const parentOf = new Map<string, string>()
+  for (const l of data.layers) for (const n of l.nodes) if (n.parent !== undefined) parentOf.set(n.id, n.parent)
+  if (parentOf.size === 0) return
+  const top = (id: string) => {
+    let cur = id
+    for (let p = parentOf.get(cur); p !== undefined; p = parentOf.get(cur)) cur = p
+    return cur
+  }
+  const depth = (id: string) => {
+    let d = 0
+    for (let p = parentOf.get(id); p !== undefined; p = parentOf.get(p)) d++
+    return d
+  }
+  data.layers.forEach((layer, li) => {
+    const by = coloring[li]
+    const kids = new Map<string, ResolvedNode[]>()
+    for (const n of layer.nodes) {
+      if (n.parent === undefined) continue
+      const arr = kids.get(n.parent)
+      if (arr) arr.push(n)
+      else kids.set(n.parent, [n])
+    }
+    const parents = [...kids.keys()].sort((a, b) => depth(a) - depth(b))
+    for (const pid of parents) {
+      const list = kids.get(pid)!
+      const pi = index.get(pid)
+      const sec = childSections(list, data, top)
+      const want = new Map<string, number>()
+      for (const s of sec.mapped) {
+        const ti = index.get(s.target)
+        for (const id of s.ids) want.set(id, ti !== undefined ? nodes[ti].group : -1)
+      }
+      for (const id of sec.keys) want.set(id, pi !== undefined ? nodes[pi].group : -1)
+      for (const n of list) {
+        // 数据里给了这个字段在着色分组里的组：照给的
+        const own = by === layer.grouping ? n.group !== undefined : by !== undefined && !!n.groups && Object.hasOwn(n.groups, by)
+        const i = index.get(n.id)
+        if (own || i === undefined) continue
+        nodes[i].group = want.get(n.id) ?? -1
+      }
+    }
+  })
+}
+
 /** colorBy：层的 id → 按哪个分组着色（StrataOptions.colorBy）。只换颜色，布局（领域的扇区）照旧 */
 export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = DARK, colorBy: Readonly<Record<string, string>> = {}): Model {
   const nodes: BaseNode[] = []
@@ -72,7 +123,7 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     const by = coloring[li]
     const same = by === layer.grouping
     const byId = new Map(layer.nodes.map((n) => [n.id, n]))
-    // 节点在着色分组里的组：自己没有的（展开出来的字段）跟着最近的有组的祖先，和布局给子节点借父节点的组一样
+    // 节点在着色分组里的组：自己没有的跟着最近的有组的祖先。展开出来的子节点随后由 childColours 按卡片的规则改写（自己有组的除外）
     const keyOf = (n: ResolvedNode | undefined): string | undefined => {
       for (let k = 0; n && k < 64; k++, n = n.parent !== undefined ? byId.get(n.parent) : undefined) {
         if (by !== undefined && n.groups && Object.hasOwn(n.groups, by)) return n.groups[by]
@@ -90,6 +141,7 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
       specs.push(n)
     }
   })
+  childColours(data, nodes, index, coloring)
   const edges: BaseEdge[] = []
   const edgeTag: string[] = []
   const edgeClass: (LinkClass | null)[] = []

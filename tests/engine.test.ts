@@ -1158,14 +1158,18 @@ describe('按另一个分组着色（colorBy）', () => {
     expect(groupOf(s, 'tbl:orders')).toBe('domain/sales')
   })
 
-  it('展开出来的子节点在着色分组里没有自己的组：跟着父节点', () => {
+  it('展开出来的子节点在着色分组里没有自己的组：按卡片的规则，映射出去的取它映射到的节点现在的颜色', () => {
     const s = new Strata(host)
     s.setData(twoGroupings())
     s.setExpanded(['tbl:orders'])
     s.setColorBy({ table: 'status' })
     expect(groupOf(s, 'tbl:orders')).toBe('status/retired')
-    expect(groupOf(s, 'fld:orders.id')).toBe('status/retired')
-    expect(groupOf(s, 'fld:orders.customer_id')).toBe('status/retired')
+    // 两个字段都映射到 c:order：跟着它（本体层还按领域着色），和不换着色分组时一样
+    expect(groupOf(s, 'c:order')).not.toBeNull()
+    expect(groupOf(s, 'fld:orders.id')).toBe(groupOf(s, 'c:order'))
+    expect(groupOf(s, 'fld:orders.customer_id')).toBe(groupOf(s, 'c:order'))
+    s.setColorBy({ table: 'status', onto: 'status' })
+    expect(groupOf(s, 'fld:orders.id')).toBe(groupOf(s, 'c:order'))
   })
 
   it('换了着色分组后，强调着的组不再有哪层用：清掉；还在用的留着；setView 先换颜色再强调', () => {
