@@ -22,7 +22,8 @@ npm install kgstrata
 |---|---|
 | `validate(data, { locale? })` | 返回 `DataIssue` 列表，不抛异常。见 [data.zh-CN.md](data.zh-CN.md#校验)。 |
 | `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`。丢掉有问题的项、补齐缺省，别的都留着（子节点和它们的关系也在）。按语言给的名字按 `locale`（缺省 `'en'`）挑，`Normalized`、`Resolved` 里都是字符串；见 [data.zh-CN.md](data.zh-CN.md#多种语言的名字)。 |
-| `project(normalized, expanded?, opts?)` | `Resolved`：按展开了哪些节点生成要画的图。子节点收进祖先，关系上卷。`opts.childLimit`（缺省 `CHILD_LIMIT`，40）：超过它的不带关系的子节点仍收着，个数记在父节点的 `more` 上。 |
+| `project(normalized, expanded?, opts?)` | `Resolved`：按展开了哪些节点生成要画的图。子节点收进祖先，关系上卷。`opts.childLimit`（缺省 `CHILD_LIMIT`，40）：超过它的不带关系的子节点仍收着，个数记在父节点的 `more` 上。`opts.fold` 直接给出这个集合。 |
+| `foldBeyondLimit(versions, expanded, limit?)` | `childLimit` 让哪些子节点收着，在几版数据上一起定（一个子节点要么每版都画，要么都不画）。比较时对每一版 `project(v, expanded, { fold })`。 |
 | `resolve(data, opts?)` | `normalize` 加上全部收起的 `project`：`{ resolved, issues }`。 |
 | `relationId(relation)` | 关系没写 id 时得到的 id：`source\|type\|target`。 |
 | `DEFAULT_NODE_STYLES` | 内置的 `type` → 形状表。 |

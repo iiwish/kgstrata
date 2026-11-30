@@ -68,10 +68,26 @@ export function childSections(kids: readonly ResolvedNode[], data: Resolved, top
   return { mapped, keys, rest }
 }
 
-/** Where a card of `w` × `h` goes next to a parent at (`px`, `pz`) with radius `pr`: of eight directions, the one whose card covers the fewest other top-level nodes, ties broken towards pointing away from the plate centre. Returns the card's top-left corner (smallest x and z). */
-export function cardCorner(px: number, pz: number, pr: number, w: number, h: number, others: readonly { x: number; z: number; r: number }[]): { x: number; z: number } {
+/** A card's rectangle on the plate: top-left corner (smallest x and z), width along x, height along z. */
+export interface CardRect {
+  x: number
+  z: number
+  w: number
+  h: number
+}
+
+/**
+ * Where a card of `w` × `h` goes next to a parent at (`px`, `pz`) with radius `pr`: of eight directions,
+ * the one whose card covers the fewest of `others` (top-level nodes), ties broken towards pointing away
+ * from the plate centre. A card must not overlap any of `avoid` (the cards of the parent's ancestors,
+ * for a card inside a card): in each direction it is pushed further out until it is clear, and a longer
+ * push costs more. `gap` is the space between the parent's edge and the card. Returns the card.
+ */
+export function cardCorner(px: number, pz: number, pr: number, w: number, h: number, others: readonly { x: number; z: number; r: number }[], avoid: readonly CardRect[] = [], gap = GAP): CardRect {
   const out = Math.hypot(px, pz) > 1e-6 ? Math.atan2(pz, px) : Math.PI / 2
-  let best = { x: px + pr + GAP, z: pz - h / 2 }
+  const margin = gap / 2
+  const clear = (x0: number, z0: number) => avoid.every((a) => x0 + w + margin <= a.x || a.x + a.w + margin <= x0 || z0 + h + margin <= a.z || a.z + a.h + margin <= z0)
+  let best: CardRect = { x: px + pr + gap, z: pz - h / 2, w, h }
   let bestCost = Infinity
   for (let k = 0; k < 8; k++) {
     // 从“背向盘心”起，左右交替往外试
@@ -79,21 +95,24 @@ export function cardCorner(px: number, pz: number, pr: number, w: number, h: num
     const a = wrap(out + turn)
     const ux = Math.cos(a)
     const uz = Math.sin(a)
-    const reach = pr + GAP + Math.abs(ux) * (w / 2) + Math.abs(uz) * (h / 2)
-    const cx = px + ux * reach
-    const cz = pz + uz * reach
-    const x0 = cx - w / 2
-    const z0 = cz - h / 2
+    const reach0 = pr + gap + Math.abs(ux) * (w / 2) + Math.abs(uz) * (h / 2)
+    // 卡片里的卡片：沿这个方向往外推，直到不压着祖先的卡片
+    let reach = reach0
+    const step = Math.max(gap / 2, 0.05)
+    for (let guard = 0; guard < 400 && !clear(px + ux * reach - w / 2, pz + uz * reach - h / 2); guard++) reach += step
+    const x0 = px + ux * reach - w / 2
+    const z0 = pz + uz * reach - h / 2
+    if (!clear(x0, z0)) continue
     let hits = 0
     for (const o of others) {
       const dx = Math.max(x0 - o.x, 0, o.x - (x0 + w))
       const dz = Math.max(z0 - o.z, 0, o.z - (z0 + h))
       if (Math.hypot(dx, dz) < o.r + CLEAR) hits++
     }
-    const cost = hits * 10 + Math.abs(turn)
+    const cost = hits * 10 + Math.abs(turn) + (reach - reach0)
     if (cost < bestCost) {
       bestCost = cost
-      best = { x: x0, z: z0 }
+      best = { x: x0, z: z0, w, h }
     }
   }
   return best
@@ -138,6 +157,8 @@ export function placeChildren(base: StrataLayout, data: Resolved): StrataLayout 
     }
     // 挑方向时要躲开的：这一层的顶层节点（不看别的卡片：展开一个节点不该挪动另一张卡片）
     const tops: PlacedNode[] = []
+    /** 摆好了的卡片：父节点 id → 卡片 */
+    const cards = new Map<string, CardRect>()
     for (const p of base.nodes.values()) if (p.layer === li && p.depth === 0) tops.push(p)
     // 一层一层往里摆：父节点先有位置，子节点才有地方排
     let pending = [...kids.keys()]
@@ -171,14 +192,23 @@ export function placeChildren(base: StrataLayout, data: Resolved): StrataLayout 
         for (let c = 0; c < cols; c++) colW.push(Math.max(1.2 * scale, ...order.slice(c * rows, (c + 1) * rows).map(widthOf)))
         const w = colW.reduce((a, b) => a + b, 0)
         const h = rows * row
+        // 卡片里的卡片：躲开祖先的卡片（只看祖先，不看别的卡片：展开一个节点不该挪动另一张卡片）
+        const avoid: CardRect[] = []
+        for (let a = parentOf.get(pid); a !== undefined; a = parentOf.get(a)) {
+          const c = cards.get(a)
+          if (c) avoid.push(c)
+        }
         const corner = cardCorner(
           p.x,
           p.z,
           p.r,
           w,
           h,
-          tops.filter((o) => o.id !== top(pid)),
+          tops.filter((o) => o.id !== pid),
+          avoid,
+          GAP * scale,
         )
+        cards.set(pid, corner)
         const r = CHILD_R * Math.pow(0.8, p.depth)
         let left = corner.x
         order.forEach((id, i) => {

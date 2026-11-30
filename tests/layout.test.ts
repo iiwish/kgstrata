@@ -512,6 +512,30 @@ describe('placeChildren：展开出来的子节点', () => {
     for (const id of ['T1.a', 'T1.b', 'T1.c']) expect(l2.nodes.get(id)).toEqual(lay.nodes.get(id))
   })
 
+  it('卡片里的卡片：不压在祖先的卡片上，也不挪动祖先的卡片', () => {
+    const nested = twoGraphs()
+    for (let i = 0; i < 30; i++) nested.layers[1].nodes.push({ id: `T1.f${i}`, label: `field_${i}`, parent: 'T1' })
+    const only = placeChildren(base, nested)
+    for (const host of ['T1.f15', 'T1.f0']) {
+      const d = structuredClone(nested)
+      for (let j = 0; j < 8; j++) d.layers[1].nodes.push({ id: `${host}.k${j}`, label: `key_${j}`, parent: host })
+      const l = placeChildren(base, d)
+      const card = d.layers[1].nodes.filter((n) => n.parent === 'T1').map((n) => l.nodes.get(n.id)!)
+      // 外面那张卡片一点不动
+      for (const k of card) expect(k).toEqual(only.nodes.get(k.id))
+      const xs = card.map((k) => k.x)
+      const zs = card.map((k) => k.z)
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]
+      for (let j = 0; j < 8; j++) {
+        const k = l.nodes.get(`${host}.k${j}`)!
+        expect(k.depth).toBe(2)
+        // 里面那张卡片的点都在外面那张的范围之外
+        expect(k.x < x0 || k.x > x1 || k.z < z0 || k.z > z1).toBe(true)
+        for (const c of card) expect(Math.hypot(k.x - c.x, k.z - c.z)).toBeGreaterThan(0.5)
+      }
+    }
+  })
+
   it('字段多：一列不超过 20 行，卡片接近方形', () => {
     const wide = twoGraphs()
     for (let i = 0; i < 100; i++) wide.layers[1].nodes.push({ id: `T1.f${i}`, label: `field_${i}`, parent: 'T1' })
@@ -589,6 +613,12 @@ describe('cardCorner：卡片放在哪一边', () => {
     const c = cardCorner(10, 0, 0.5, 4, 2, [])
     expect(c.x).toBeGreaterThan(10)
     expect(c.z).toBeCloseTo(-1, 9)
+  })
+  it('躲开祖先的卡片：往外推到不压着为止', () => {
+    const avoid = [{ x: 8, z: -3, w: 6, h: 6 }]
+    const c = cardCorner(10, 0, 0.2, 2, 2, [], avoid, 0.4)
+    const overlap = c.x < 14 && c.x + c.w > 8 && c.z < 3 && c.z + c.h > -3
+    expect(overlap).toBe(false)
   })
   it('背向盘心那边有节点：换一边', () => {
     const c = cardCorner(10, 0, 0.5, 4, 2, [{ x: 13, z: 0, r: 0.5 }])
