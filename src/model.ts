@@ -71,11 +71,19 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     const count = layer.nodes.filter((n) => n.parent === undefined).length
     const by = coloring[li]
     const same = by === layer.grouping
+    const byId = new Map(layer.nodes.map((n) => [n.id, n]))
+    // 节点在着色分组里的组：自己没有的（展开出来的字段）跟着最近的有组的祖先，和布局给子节点借父节点的组一样
+    const keyOf = (n: ResolvedNode | undefined): string | undefined => {
+      for (let k = 0; n && k < 64; k++, n = n.parent !== undefined ? byId.get(n.parent) : undefined) {
+        if (by !== undefined && n.groups && Object.hasOwn(n.groups, by)) return n.groups[by]
+      }
+      return undefined
+    }
     for (const n of layer.nodes) {
       const p = layout.nodes.get(n.id)
       if (!p) continue
       // 按布局的分组着色时用布局给的组（注入的布局可能自己定了组）；换了分组时按节点在那个分组里的组
-      const key = by !== undefined && n.groups && Object.hasOwn(n.groups, by) ? n.groups[by] : undefined
+      const key = same ? undefined : keyOf(n)
       const group = same ? p.group : key !== undefined ? (groupAt.get(key) ?? -1) : -1
       index.set(n.id, nodes.length)
       nodes.push({ id: n.id, layer: li, shape: n.shape ?? DEFAULT_SHAPE, r: p.r, group, mono: !!n.mono, mag: magnitudeOf(p, count) })

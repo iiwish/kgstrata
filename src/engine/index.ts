@@ -228,8 +228,8 @@ export class Strata {
    * `setData`. Positions, the anchor plate's territories, selection, hidden layers, expanded nodes and the
    * camera stay; node, line and plate colours and group emphasis follow the new grouping, and the
    * territory names on the anchor plate turn grey while it is coloured by a grouping other than its own.
-   * Unknown layer or grouping ids are ignored. Plugins get `onChange('model')`; emits `colorBy` when the
-   * result changed.
+   * Unknown layer or grouping ids are ignored. An emphasized group (`highlightGroup`) that no layer is
+   * coloured by any more is cleared. Plugins get `onChange('model')`; emits `colorBy` when the result changed.
    */
   setColorBy(colorBy: Record<string, string> = {}) {
     const c = this.core
@@ -241,6 +241,10 @@ export class Strata {
     const next = colorGroupings(c.model.data, c.colorBy)
     if (next.every((g, i) => g === c.model!.coloring[i])) return
     this.keepSelected(() => rebuildModel(c))
+    // 强调着的组不再是哪一层着色的组：清掉，不然整层都被压暗、只剩一个灰的领域名亮着
+    const m = c.model
+    const g = m && c.state.group >= 0 ? m.data.groups[c.state.group] : undefined
+    if (m && g && !m.coloring.includes(g.grouping)) c.state.group = -1
     if (c.model && !c.active) this.renderer.setBase(c.model.renderer)
     arrange(c)
     this.plugins.notify('model')
