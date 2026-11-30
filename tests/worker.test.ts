@@ -408,6 +408,39 @@ describe('Strata.setData：大图在后台布局', () => {
     s.dispose()
   })
 
+  it('算的时候换了着色的分组：画着的那张先换颜色，算好换上的那张也按新的分组；换语言后组名是新语言的', async () => {
+    const twoGroupings = () => {
+      const d = small(3)
+      d.groupings!.push({ id: 'status', name: { en: 'Status', 'zh-CN': '状态' }, groups: [{ id: 'live', name: { en: 'Live', 'zh-CN': '在用' } }, { id: 'retired', name: { en: 'Retired', 'zh-CN': '停用' } }] })
+      for (const n of d.nodes) if (n.layer === 'table' && !n.parent) n.groups = { ...n.groups, status: n.id === 'tbl:orders' ? 'retired' : 'live' }
+      return d
+    }
+    type Inner = { core: { model: { base: { nodes: { id: string; group: number }[] }; data: { groups: { id: string; name: string }[] } } } }
+    const groupOf = (id: string) => {
+      const m = (s as unknown as Inner).core.model
+      const g = m.base.nodes.find((n) => n.id === id)!.group
+      return g >= 0 ? m.data.groups[g] : null
+    }
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(twoGroupings())
+    await flush()
+    s.setData(twoGroupings())
+    expect(s.layoutInfo?.pending).toBe(true)
+    s.setColorBy({ table: 'status' })
+    expect(groupOf('tbl:orders')?.id).toBe('status/retired')
+    await flush()
+    expect(s.layoutInfo?.pending).toBe(false)
+    expect(s.colorBy).toEqual({ metric: 'domain', onto: 'domain', table: 'status' })
+    expect(groupOf('tbl:orders')?.id).toBe('status/retired')
+    expect(groupOf('tbl:orders')?.name).toBe('Retired')
+    // 换语言：重新整理以后着色的分组还在，组名按新语言
+    s.setLocale('zh-CN')
+    expect(s.colorBy.table).toBe('status')
+    expect(groupOf('tbl:orders')).toMatchObject({ id: 'status/retired', name: '停用' })
+    expect(groupOf('tbl:customers')).toMatchObject({ id: 'status/live', name: '在用' })
+    s.dispose()
+  })
+
   it('文档里缓存布局的写法（resolve + layoutStrata，半径按最大的层算）和引擎自己算的一样', () => {
     const d = stress(400)
     const s = new Strata(host, { layoutWorker: false })
