@@ -5,6 +5,7 @@
 // - 核心的五个入口里没有 react；React 的入口引着 react（作为外部包），没把它打进来
 // - 核心入口的 js 不转出底层入口的运行时（buildModel、Styler……）
 // - three 没被打进来；没有 .wasm
+// - 布局的 Web Worker（dist/layout/worker.js）自成一体，引用它的地方写成打包器都认的 new Worker(new URL(…, import.meta.url))
 // - 类型声明按包名能解析（bundler 和 NodeNext 两种模式），path 插件的模块增强仍然成立
 // - .d.ts 里没有只有新版本才认的写法：带泛型参数的类型化数组（Float32Array<ArrayBuffer> 要 TS ≥ 5.7）、
 //   three 的 Object3DEventMap（Scene<…>、Group<…> 在 @types/three < 0.184 下不是泛型）
@@ -140,6 +141,21 @@ for (const f of js) {
 const wasm = all.filter((f) => f.endsWith('.wasm'))
 if (wasm.length) fail(`dist 里有 wasm：${wasm.map((f) => relative(ROOT, f)).join(', ')}`)
 
+// 3b. 布局的 Web Worker：单独一个文件，不引别的文件（d3-force 打在里面），引用它的写法是打包器都认的那种
+{
+  const worker = join(DIST, 'layout/worker.js')
+  if (!existsSync(worker)) fail('缺 dist/layout/worker.js（布局的 Web Worker）')
+  else {
+    const spec = specifiersOf(read(worker))
+    if (spec.length) fail(`dist/layout/worker.js 引了别的文件（${spec.join(', ')}）：它要自成一体，用的人的打包器只把它当一个文件拷走`)
+    if (!/forceSimulation|function\s+simulation|alphaDecay/.test(read(worker))) fail('dist/layout/worker.js 里没有 d3-force：布局没打进去？')
+  }
+  const refs = js.filter((f) => read(f).includes('new Worker('))
+  const plain = /new Worker\(new URL\("\.\.\/layout\/worker\.js", import\.meta\.url\), \{\s*type: "module"/
+  if (refs.length !== 1 || !plain.test(read(refs[0])) || dirname(refs[0]) !== join(DIST, 'chunks'))
+    fail(`引用布局 worker 的地方应当正好一处、在 dist/chunks/ 里、写成 new Worker(new URL("../layout/worker.js", import.meta.url), { type: "module" })：${refs.map((f) => relative(DIST, f)).join(', ') || '没有'}`)
+}
+
 // 4. 类型按包名解析，模块增强成立。两种解析方式都查：打包工具（bundler）和 Node 的 ESM（NodeNext，要求相对引入带扩展名）
 for (const [mode, config] of [
   ['bundler', 'tsconfig.json'],
@@ -184,7 +200,7 @@ for (const e of PUBLIC_DTS) {
 // 5. 包里只有该有的东西
 // README.zh-CN.md 是中文版的 README：pnpm pack 按 README* 自动带上它
 const ALLOWED = [/^package\.json$/, /^README(\.zh-CN)?\.md$/, /^LICENSE$/, /^CHANGELOG\.md$/, /^dist\/.+\.(js|d\.ts)$/, /^dist\/react\/styles\.css$/]
-const REQUIRED = ['package.json', 'README.md', 'LICENSE', `dist/${STYLES}`, 'dist/react/styles.d.ts', ...ENTRIES.flatMap((e) => [`dist/${e}.js`, `dist/${e}.d.ts`])]
+const REQUIRED = ['package.json', 'README.md', 'LICENSE', `dist/${STYLES}`, 'dist/react/styles.d.ts', 'dist/layout/worker.js', ...ENTRIES.flatMap((e) => [`dist/${e}.js`, `dist/${e}.d.ts`])]
 let packed = []
 try {
   const out = execFileSync('pnpm', ['pack', '--dry-run', '--json'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })

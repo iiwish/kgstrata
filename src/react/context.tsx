@@ -69,7 +69,7 @@ export function useStrataEvent<K extends keyof StrataEvents>(strata: Strata | nu
   }, [strata, event])
 }
 
-/** One piece of engine state as React state: `'layers'`, `'hero'`, `'expanded'`, `'focus'` (single layer only), `'locale'`, `'theme'`. Re-renders only when the content changes. Empty values (`[]` / `null`) while `strata` is `null`. */
+/** One piece of engine state as React state: `'layers'`, `'hero'`, `'expanded'`, `'focus'` (single layer only), `'locale'`, `'theme'`, `'layout'`. Re-renders only when the content changes. Empty values (`[]` / `null`) while `strata` is `null`. */
 export function useStrataState<K extends StrataStateKey>(strata: Strata | null | undefined, key: K): StrataState[K] {
   const store = useMemo(() => createStateStore(strata ?? null, key), [strata, key])
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)

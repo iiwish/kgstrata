@@ -28,11 +28,11 @@ export class Expansion {
     this.ids = new Set(initial)
   }
 
-  /** 换了数据：收起时的图重新生成，布局重新算 */
-  load(normal: Normalized, layout: (collapsed: Resolved) => StrataLayout) {
+  /** 换了数据：收起时的图（project(normal)）和它的布局都是调用方算好的（布局可能是在 worker 里算的） */
+  load(normal: Normalized, collapsed: Resolved, layout: StrataLayout) {
     this.normal = normal
-    this.collapsed = project(normal)
-    this.baseLayout = layout(this.collapsed)
+    this.collapsed = collapsed
+    this.baseLayout = layout
   }
 
   /** 结构没变、只是重新整理了一遍（换主题时组的颜色变了）：布局照用 */
@@ -91,12 +91,33 @@ export const normalizeOptions = (c: Core) => ({ nodeStyles: c.options.nodeStyles
  * 往 issues 里记一条 'layout-incomplete'，改为自己算
  */
 export function layoutOf(c: Core, data: Resolved, issues?: DataIssue[]): StrataLayout {
-  const defaults: LayoutOptions = { radius: radiusFor(data), anchor: c.options.anchor }
-  const given = c.options.layout?.(data, defaults)
-  if (given) {
-    const issue = checkLayout(data, given, c.locale, c.messages)
-    if (!issue) return given
-    issues?.push(issue)
-  }
-  return layoutStrata(data, defaults)
+  return injectedLayout(c, data, issues) ?? layoutStrata(data, layoutDefaults(c, data))
+}
+
+/** 交给 layoutStrata（和注入的布局）的选项：盘面的半径随节点数长，基准层按选项 */
+export const layoutDefaults = (c: Core, data: Resolved): LayoutOptions => ({ radius: radiusFor(data), anchor: c.options.anchor })
+
+/** 注入的布局能用就是它；没注入、它不给是 null；给了但用不了，往 issues 里记一条 'layout-incomplete'，也是 null */
+export function injectedLayout(c: Core, data: Resolved, issues?: DataIssue[]): StrataLayout | null {
+  const given = c.options.layout?.(data, layoutDefaults(c, data))
+  if (!given) return null
+  const issue = checkLayout(data, given, c.locale, c.messages)
+  if (!issue) return given
+  issues?.push(issue)
+  return null
+}
+
+/** 顶层节点数（各层加起来）：够不够放到 worker 里算按它 */
+export const nodeCount = (data: Resolved) => data.layers.reduce((n, l) => n + l.nodes.length, 0)
+
+/** 布局缺省多少个顶层节点起放到 worker 里算（StrataOptions.layoutWorker） */
+export const LAYOUT_WORKER_MIN = 300
+
+/** 按选项，这张图的布局要不要放到 worker 里算（环境有没有 worker 另看） */
+export function wantsWorker(c: Core, data: Resolved): boolean {
+  const o = c.options.layoutWorker
+  if (o === false) return false
+  if (o === true) return true
+  const min = typeof o === 'number' && Number.isFinite(o) ? o : LAYOUT_WORKER_MIN
+  return nodeCount(data) >= min
 }

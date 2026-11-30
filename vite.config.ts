@@ -22,9 +22,36 @@ function copyStyles(): Plugin {
   }
 }
 
+/**
+ * 布局 worker 的地址写回最朴素的样子：base 设成 './' 时 Vite 产出的是套了两层的
+ * new URL(new URL("../layout/worker.js", import.meta.url).href, "" + import.meta.url)，
+ * 用的人的打包器（webpack、Parcel、Rollup 的插件……）只认 new Worker(new URL('字面量', import.meta.url))。
+ * 换不掉就让构建失败，免得悄悄退回主线程
+ */
+function plainWorkerUrl(): Plugin {
+  const NESTED = /new URL\(\s*\/\* @vite-ignore \*\/\s*new URL\(("[^"]+"), import\.meta\.url\)\.href,\s*"" \+ import\.meta\.url\s*\)/g
+  return {
+    name: 'kgstrata:plain-worker-url',
+    renderChunk(code) {
+      if (!code.includes('new Worker(')) return null
+      const out = code.replace(NESTED, 'new URL($1, import.meta.url)')
+      if (!/new Worker\(new URL\("\.\.\/layout\/worker\.js", import\.meta\.url\)/.test(out)) this.error('布局 worker 的地址不是 new Worker(new URL("../layout/worker.js", import.meta.url))：Vite 的产出变了，改 plainWorkerUrl')
+      return { code: out, map: null }
+    },
+  }
+}
+
 export default defineConfig({
   publicDir: false,
-  plugins: [copyStyles()],
+  // 产物里的路径都相对 import.meta.url（布局 worker 的地址），不写死成站点根下的 /assets/
+  base: './',
+  plugins: [copyStyles(), plainWorkerUrl()],
+  // 布局的 Web Worker（src/layout/worker.ts）：单独打成一个 ESM 文件，d3-force 打在里面，不再引别的文件。
+  // 用的人的打包器看到 new Worker(new URL('../layout/worker.js', import.meta.url)) 时把它当一个文件拷走（或再打一遍）就行
+  worker: {
+    format: 'es',
+    rolldownOptions: { output: { entryFileNames: 'layout/worker.js' } },
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

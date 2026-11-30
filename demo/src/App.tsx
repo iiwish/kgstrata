@@ -3,7 +3,7 @@ import type { Strata, StrataOptions } from 'kgstrata'
 import { auditPlugin, type AuditApi } from 'kgstrata/audit'
 import { diffPlugin, type DiffApi, type StrataDiff } from 'kgstrata/diff'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
-import { FollowToggle, HeroMixSlider, LayerList, NodeTip, SpreadSlider, StrataCanvas, ViewButtons } from 'kgstrata/react'
+import { FollowToggle, HeroMixSlider, LayerList, NodeTip, SpreadSlider, StrataCanvas, useStrataState, ViewButtons } from 'kgstrata/react'
 import { AuditPanel } from 'kgstrata/react/audit'
 import { DiffPanel, changesByLayer } from 'kgstrata/react/diff'
 import { PathList } from 'kgstrata/react/path'
@@ -50,6 +50,8 @@ const OPTIONS: StrataOptions = {
   nodeStyles: SET === shop ? { board: { shape: 'page' } } : SAGA.NODE_STYLES,
   locale: ZH ? 'zh-CN' : 'en',
   messages: SET === shop ? undefined : SAGA.messages(LANG),
+  // ?worker=0 在主线程算布局（对比卡顿用），?worker=1 再小的图也放到 worker 里；不写按缺省（300 个节点起）
+  layoutWorker: QUERY.get('worker') === '0' ? false : QUERY.get('worker') === '1' ? true : undefined,
 }
 // 路径回放、看变化、映射审计是插件：不装就只是一张 3D 图
 const PLUGINS = [pathPlugin(), diffPlugin(), auditPlugin()] as const
@@ -59,6 +61,8 @@ export function App() {
   const engine = kit?.strata ?? null
   const [mode, setModeState] = useState<Mode>('panorama')
   const [diff, setDiff] = useState<StrataDiff | null>(null)
+  // 布局在后台算的时候标一下；大图算好了标出用了多久
+  const layout = useStrataState(engine, 'layout')
   const data = useMemo(() => (STRESS ? stress(STRESS, LANG) : layered(LAYERS, LANG)), [])
   // 看变化：在当前这份数据上做一组改动（大图用两层的那份演示）
   const versions = useMemo(() => {
@@ -136,6 +140,17 @@ export function App() {
           <span className="sub">
             {STRESS ? (ZH ? `合成数据 · ${STRESS} 个本体` : `Synthetic data · ${STRESS} concepts`) : `${data.layers.map((l) => l.name).join(' × ')} · ${ZH ? '演示数据' : 'demo data'}`}
           </span>
+          {layout && (layout.pending || STRESS > 0) && (
+            <span className="sub" data-layout={layout.pending ? 'pending' : 'done'}>
+              {layout.pending
+                ? ZH
+                  ? `正在后台布局 ${layout.nodes} 个节点…`
+                  : `Laying out ${layout.nodes} nodes in the background…`
+                : ZH
+                  ? `布局 ${(layout.ms / 1000).toFixed(1)} 秒（${layout.worker ? '后台' : '主线程'}）`
+                  : `Layout ${(layout.ms / 1000).toFixed(1)} s (${layout.worker ? 'worker' : 'main thread'})`}
+            </span>
+          )}
         </header>
 
         <nav className="langs" aria-label={ZH ? '语言' : 'Language'}>
