@@ -265,7 +265,7 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 
 | Member | Meaning |
 |---|---|
-| `data` | The object last passed to `setData`, as given (`strata.data`); `null` before. |
+| `data` | The data drawn now, as passed to `setData` (`strata.data`); `null` before. While a background layout runs it is still the previous data. |
 | `model` | The normal view's `Model`, or `null` before `setData`. Unchanged while a mode has taken over. |
 | `current` | The model being drawn: the mode's while a mode is active, otherwise `model`. |
 | `mode` | Name of the plugin whose mode is active, or `null`. |

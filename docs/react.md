@@ -65,6 +65,7 @@ The container comes with default rules, `position: relative; width: 100%; height
 | `onContextLost`, `onContextRestored` | `() => void` | `contextlost`, `contextrestored` |
 | `onLocale` | `(locale: Locale) => void` | `locale` |
 | `onTheme` | `(theme: Theme) => void` | `theme` |
+| `onLayout` | `(info: LayoutInfo) => void` | `layout` (the layout of a large graph started in a Web Worker, or the new data is drawn) |
 
 Event callbacks and `onIssues` are read fresh each time, so passing new functions does not resubscribe. There is no prop for `tick`; use `useStrataEvent(strata, 'tick', cb)`.
 
@@ -110,6 +111,7 @@ const PLUGINS = [pathPlugin()] as const
 | `'focus'` | `string \| null` | `strata.focus`, `focus` event (one layer only; `null` with several layers) | `null` |
 | `'locale'` | `{ locale, messages }` | `strata.locale`, `strata.messages`, `locale` event | `{ locale: 'en', messages: {} }` |
 | `'theme'` | `Theme \| null` | `strata.theme`, `theme` event | `null` |
+| `'layout'` | `LayoutInfo \| null` | `strata.layoutInfo`, `layout` event: `pending` while a large graph is laid out in a Web Worker (show a "laying out…" note) | `null` |
 
 `<StrataProvider strata plugins?>` passes an instance to the hooks and panels when you create `Strata` yourself instead of using `<StrataCanvas>`.
 

@@ -98,28 +98,28 @@ import.meta.hot?.dispose(() => strata.dispose())
 
 ## 打包工具
 
-核心的几个入口（`kgstrata`、`/path`、`/headless`、`/react`……）是普通的 ESM，下面这些打包工具都不用配置。看变化的入口带着 kgdiff，它用 `new URL('…', import.meta.url)` 找自己的三个 `.wasm` 文件，各打包工具的差别就在这里。表里是用打好的 kgstrata 0.3.0 包和 kgdiff 0.12.3 实测的结果，每种构建都在浏览器里跑过（Vite 6、8 也跑了开发服务器，Next.js 也跑了服务端渲染）。在仓库里用 `pnpm check:bundlers --serve` 可以重跑构建和浏览器里的验收：
+核心的几个入口（`kgstrata`、`/path`、`/headless`、`/react`……）是普通的 ESM，下面这些打包工具都不用配置就能构建。有两样东西是用 `new URL('…', import.meta.url)` 找的，各打包工具的差别就在这里：布局的 Web Worker（`dist/layout/worker.js`，自成一体；大图在它里面布局，见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)），和看变化入口里 kgdiff 的三个 `.wasm` 文件。打包工具没带上 worker 也不会坏：布局像 0.3 一样在主线程算，`strata.layoutInfo.worker` 是 `false`。表里是用打好的 kgstrata 包（0.4 开发中）和 kgdiff 0.12.3 实测的结果，每种构建都在浏览器里跑过（Vite 6、8 也跑了开发服务器，Next.js 也跑了服务端渲染）。在仓库里用 `pnpm check:bundlers --serve` 可以重跑构建和浏览器里的验收：
 
-| 打包工具 | 核心 | `kgstrata/diff` |
-|---|---|---|
-| Vite 8 | 不用配置 | 不用配置 |
-| Vite 6 | 不用配置 | 构建不用配置；开发服务器要 `optimizeDeps.exclude`（见下） |
-| webpack 5 | 不用配置 | 不用配置（有一条无害的警告，见下） |
-| Next.js 16（Turbopack 和 `--webpack`） | 不用配置；服务端渲染不崩 | 不用配置 |
-| Rollup | 不用配置 | 加 `importMetaAssets()`（见下） |
-| esbuild | 不用配置 | `--loader:.wasm=file` 加 `wasm` 选项（见下） |
-| Parcel 2 | 要开 `packageExports`（见下） | 要开 `packageExports` |
+| 打包工具 | 核心 | 布局的 worker | `kgstrata/diff` |
+|---|---|---|---|
+| Vite 8 | 不用配置 | 不用配置 | 不用配置 |
+| Vite 6 | 不用配置 | 构建不用配置；开发服务器要 `optimizeDeps.exclude`（见下） | 构建不用配置；开发服务器要 `optimizeDeps.exclude`（见下） |
+| webpack 5 | 不用配置 | 不用配置 | 不用配置（有一条无害的警告，见下） |
+| Next.js 16（Turbopack 和 `--webpack`） | 不用配置；服务端渲染不崩 | 不用配置 | 不用配置 |
+| Rollup | 不用配置 | 加 `importMetaAssets()`（见下） | 加 `importMetaAssets()`（见下） |
+| esbuild | 不用配置 | 加载不了：大图在主线程布局 | `--loader:.wasm=file` 加 `wasm` 选项（见下） |
+| Parcel 2 | 要开 `packageExports`（见下） | 不用配置 | 要开 `packageExports` |
 
 Safari 和 Firefox 没有测过。
 
-**Vite 6**，开发服务器里用 `kgstrata/diff`：
+**Vite 6** 的开发服务器：依赖预构建会把代码挪离它指向的文件。为了布局的 worker 把 `kgstrata` 排除掉，用 `kgstrata/diff` 的话 kgdiff 也排除掉：
 
 ```ts
 // vite.config.ts
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  optimizeDeps: { exclude: ['@kgdiff/core', '@kgdiff/layout', '@kgdiff/scene', '@kgdiff/compute'] },
+  optimizeDeps: { exclude: ['kgstrata', '@kgdiff/core', '@kgdiff/layout', '@kgdiff/scene', '@kgdiff/compute'] },
 })
 ```
 
@@ -145,7 +145,7 @@ export default {
 }
 ```
 
-**esbuild** 也不处理 `new URL(…, import.meta.url)`：缺省时页面去要 `/wasm/compute.wasm`，得到 404。用 `file` 加载器加载 `.wasm`，把地址交给看变化插件：
+**esbuild** 也不处理 `new URL(…, import.meta.url)`。布局的 worker 加载不了，大图在主线程布局（算的时候页面会卡，和 0.3 一样；想避开就预先算好布局，见 [api.zh-CN.md](api.zh-CN.md#缓存布局)）。用 `kgstrata/diff` 时，缺省页面去要 `/wasm/compute.wasm`，得到 404。用 `file` 加载器加载 `.wasm`，把地址交给看变化插件：
 
 ```ts
 // main.ts

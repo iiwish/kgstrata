@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 打包器验收（先跑 pnpm build）：把打出来的包装进临时目录里的几个最小项目，各用一种打包器构建，
-// 核心、路径、审计、headless、看变化（kgdiff 的三个 .wasm）都走一遍。要联网装包，比较慢，不进 CI；发版前跑。
+// 核心、路径、审计、headless、看变化（kgdiff 的三个 .wasm）、布局的 Web Worker 都走一遍。要联网装包，比较慢，不进 CI；发版前跑。
 //
 // 两步：
 // 1. 构建：每个项目 pnpm install（严格模式，和用户用 pnpm 时一样）、构建，检查产物里有没有 kgdiff 的三个 .wasm。
@@ -78,23 +78,28 @@ import { validate } from 'kgstrata/headless'
 import { diffPlugin } from 'kgstrata/diff'
 import { after, before } from './data.js'
 
-export async function run(diffOptions) {
+// worker：布局应当在 Web Worker 里算（打包器认得 new Worker(new URL(…, import.meta.url))）；false 时退回主线程也算过
+export async function run(diffOptions, worker = true) {
   const out = document.body.dataset
   try {
     const errors = validate(after).filter((i) => i.level === 'error')
     if (errors.length) throw new Error('validate: ' + errors.map((i) => i.code).join(','))
-    const strata = new Strata(document.getElementById('app'), { hero: 'onto' })
+    const strata = new Strata(document.getElementById('app'), { hero: 'onto', layoutWorker: true })
     const path = strata.use(pathPlugin())
     const audit = strata.use(auditPlugin())
     const diff = strata.use(diffPlugin(diffOptions))
     strata.setData(after)
+    await strata.ready()
+    const layout = strata.layoutInfo
+    if (!layout || layout.pending) throw new Error('layout not done after ready()')
+    if (worker && !layout.worker) throw new Error('layout fell back to the main thread: the worker did not load')
     path.play(['onto:investment', 'tbl:shareholder'])
     path.clear()
     if (!audit.show()) throw new Error('audit.show returned null')
     audit.exit()
     const result = await diff.show(before, after)
     if (!result) throw new Error('show returned null')
-    out.result = 'ok ' + result.hunks.length + ' changes'
+    out.result = 'ok ' + result.hunks.length + ' changes, layout ' + (layout.worker ? 'in worker' : 'on main thread')
   } catch (e) {
     out.result = 'err ' + (e && e.message ? e.message : String(e))
     console.error(e)
@@ -172,7 +177,8 @@ export default { input: 'src/main.js', output: { dir: 'dist', format: 'es' }, pl
 import compute from '@kgdiff/compute/compute.wasm'
 import layout from '@kgdiff/compute/layout.wasm'
 import formats from '@kgdiff/compute/formats.wasm'
-run({ wasm: { compute, layout, formats } })
+// esbuild 也不处理 new Worker(new URL(…))：布局的 worker 加载不了，退回主线程（照样能画）
+run({ wasm: { compute, layout, formats } }, false)
 `,
       'public/index.html': HTML('./main.js'),
       // 用 JS 接口：pnpm 给原生二进制做的 bin 垫片在有的机器上跑不起来
@@ -216,18 +222,26 @@ import { pathPlugin } from 'kgstrata/path'
 import { after, before } from '../src/data.js'
 
 const PLUGINS = [pathPlugin(), diffPlugin()]
+// 小图也放到 worker 里算：验的是打包器把 worker 文件带上了
+const OPTIONS = { hero: 'onto', layoutWorker: true }
 
 export function Viewer() {
   const onReady = useCallback((strata, [path, diff]) => {
-    path.play(['onto:investment', 'tbl:shareholder'])
-    path.clear()
-    diff.show(before, after).then(
-      (r) => (document.body.dataset.result = r ? 'ok ' + r.hunks.length + ' changes' : 'err show returned null'),
-      (e) => (document.body.dataset.result = 'err ' + e.message),
-    )
+    strata
+      .ready()
+      .then(() => {
+        if (!strata.layoutInfo?.worker) throw new Error('layout fell back to the main thread: the worker did not load')
+        path.play(['onto:investment', 'tbl:shareholder'])
+        path.clear()
+        return diff.show(before, after)
+      })
+      .then(
+        (r) => (document.body.dataset.result = r ? 'ok ' + r.hunks.length + ' changes, layout in worker' : 'err show returned null'),
+        (e) => (document.body.dataset.result = 'err ' + e.message),
+      )
   }, [])
   return (
-    <StrataCanvas data={after} plugins={PLUGINS} options={{ hero: 'onto' }} onReady={onReady}>
+    <StrataCanvas data={after} plugins={PLUGINS} options={OPTIONS} onReady={onReady}>
       <LayerList />
     </StrataCanvas>
   )

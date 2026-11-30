@@ -265,7 +265,7 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 
 | 成员 | 含义 |
 |---|---|
-| `data` | `setData` 最后一次给的数据，原样（`strata.data`）；之前是 `null`。 |
+| `data` | 现在画着的那份数据，交给 `setData` 时的原样（`strata.data`）；之前是 `null`。后台布局还在算时仍是上一份。 |
 | `model` | 全景的 `Model`，`setData` 之前是 `null`。有模式接管时它不变。 |
 | `current` | 现在画的模型：有模式接管时是模式的，否则就是 `model`。 |
 | `mode` | 正在接管的模式属于哪个插件，没有是 `null`。 |

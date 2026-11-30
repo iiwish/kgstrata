@@ -18,7 +18,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 
 拿不到 WebGL 上下文时抛 `StrataError`，`code: 'webgl-unavailable'`。这时页面上什么都没挂，原来的错误在 `cause` 上。
 
-`options` 只读一次。`locale`、`messages`、`theme`、`labels` 有 setter（`setLocale`、`setTheme`、`setLabels`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`secondaryScale`）要改，就销毁实例重建一个。
+`options` 只读一次。`locale`、`messages`、`theme`、`labels` 有 setter（`setLocale`、`setTheme`、`setLabels`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`layoutWorker`、`secondaryScale`）要改，就销毁实例重建一个。
 
 ## `StrataOptions`
 
@@ -30,6 +30,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `secondaryScale` | `number` | `0.56` | 紧挨主角的那层相对主角的大小，夹在 0.2..1。更远的层每远一层再乘 0.72，不小于 0.24。 |
 | `anchor` | `string` | 映射最多的那层 | 布局的基准层（层的 id）：它自己按力导摆，别的层向它对齐。和 [headless.zh-CN.md](headless.zh-CN.md) 里的 `LayoutOptions.anchor`、`StrataLayout.anchor` 是同一个东西。 |
 | `layout` | `LayoutProvider` | — | 注入算好的布局，见[注入布局](#注入布局)。 |
+| `layoutWorker` | `boolean \| number` | `300` | `setData` 在哪儿算布局。数字：顶层节点（各层加起来）有这么多起在 Web Worker 里算，少于它在主线程算。`true` 总在 worker 里，`false` 总在主线程。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `hidden` | `string[]` | `[]` | 一开始就隐藏的层。 |
 | `expanded` | `string[]` | `[]` | 一开始就展开的节点（子节点画出来）。 |
 | `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，和一屏的上限。之后用 `setLabels` 换。见[名字](#名字)。 |
@@ -61,7 +62,7 @@ interface LabelOptions {
 | `always` | 总是出。 | 总是出，淡一点。 |
 | `hover` | 只在指着它或它的邻居时出（聚焦的层也一样）。 | 同左。 |
 
-越具体的越优先：`nodes`，再 `types`，再 `layers`，最后 `mode`。不认得的值当没写。重要度是 `NodeSpec.weight`，没写就按同层里的连接数排名。屏幕上会压住的名字仍然互相避让，重要的先占位（`always` 的最先），最多画 `max` 个。展开出来的子节点（字段）按同样的规则；`auto` 下父节点展开着名字就出。自己画名字的插件模式（看变化、审计）照它们自己的规则。
+越具体的越优先：`nodes`，再 `types`，再 `layers`，最后 `mode`。不认得的值当没写。重要度是 `NodeSpec.importance`，没写就按同层里的连接数排名（展开出来的子节点在兄弟之间排）。屏幕上会压住的名字仍然互相避让，重要的先占位（`always` 的最先），最多画 `max` 个。展开出来的子节点（字段）按同样的规则；`auto` 下父节点展开着名字就出。自己画名字的插件模式（看变化、审计）照它们自己的规则。
 
 ```ts
 new Strata(host, {
@@ -83,7 +84,8 @@ strata.setLabels({ mode: 'always', max: 300 })
 | `theme` | `Theme`（getter） | 合并后的主题（`createTheme(options.theme)`，或者最后一次 `setTheme` 的）。 |
 | `labels` | `LabelOptions`（getter） | 名字的规则（`options.labels`，或者最后一次 `setLabels` 的）。给的是拷贝。 |
 | `reducedMotion` | `boolean`（只读） | 创建时系统是否开着“减少动态效果”。开着时不自转，路径回放直接显示全程。 |
-| `data` | `StrataData \| null`（getter） | 最后一次交给 `setData` 的对象，原样。 |
+| `data` | `StrataData \| null`（getter） | 现在画着的那份数据，交给 `setData` 时的原样。后台布局还在算时仍是上一份。 |
+| `layoutInfo` | `LayoutInfo \| null`（getter） | 最近一次 `setData` 的布局到哪一步了（`layout` 事件带的就是它）；还没给过数据是 `null`。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `mode` | `string \| null`（getter） | 正在接管画面的模式属于哪个插件（对比时是 `'diff'`），没有是 `null`。 |
 | `layers` | `LayerInfo[]`（getter） | 每一层，显示还是隐藏，有几个顶层节点。 |
 | `hero` | `HeroInfo`（getter） | 现在的主角、是否跟随、各层分量（和 `hero` 事件带的一样）。别和选项 `hero`（起始主角的层 id）弄混。 |
@@ -116,7 +118,8 @@ interface HeroInfo {
 
 | 方法 | 返回 | 含义 |
 |---|---|---|
-| `setData(data: StrataData)` | `DataIssue[]` | 校验、丢掉有问题的项、布局、画出来。返回查出来的问题（没问题是空数组）。选中、聚焦、插件的模式都清掉；隐藏的层、展开的节点按 id 保留。发 `hero`、`layers`、`expanded`。整份数据用不了（契约版本不对：不带 id 的 error，见 `isFatal`）时什么都不换：画面和 `strata.data` 都是原来的，只返回问题。注入的布局用不了时多一条 `layout-incomplete`（warning）。 |
+| `setData(data: StrataData)` | `DataIssue[]` | 校验、丢掉有问题的项、布局、画出来。返回查出来的问题（没问题是空数组）。选中、聚焦、插件的模式都清掉；隐藏的层、展开的节点按 id 保留。发 `hero`、`layers`、`expanded`。整份数据用不了（契约版本不对：不带 id 的 error，见 `isFatal`）时什么都不换：画面和 `strata.data` 都是原来的，只返回问题。注入的布局用不了时多一条 `layout-incomplete`（warning）。大图的布局在 Web Worker 里算：问题马上返回，新数据稍后画上（见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)）。 |
+| `ready()` | `Promise<void>` | 最后一次交给 `setData` 的数据画上了就 resolve：没有在算的立刻 resolve，否则等后台布局算完（又来了新的 `setData` 就顶掉在算的那次，等新的）。`dispose` 时也 resolve。不会 reject。 |
 
 ### 插件
 
@@ -229,6 +232,7 @@ strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 | `contextrestored` | `null` | 上下文还回来了，资源重新上传，循环接着跑。 |
 | `locale` | `Locale` | 调了 `setLocale()`。 |
 | `theme` | `Theme` | 调了 `setTheme()`；带的是新的完整主题。 |
+| `layout` | `LayoutInfo` | `setData` 的布局开始在 Web Worker 里算（`pending: true`），或者新数据画上了（`pending: false`；同步算的只发这一次，在 `setData` 返回之前）。 |
 
 ```ts
 interface NodeInfo {
@@ -301,8 +305,54 @@ const strata = new Strata(host, { layout: () => cached })
 strata.setData(data)
 ```
 
+### 大图：在 Web Worker 里布局
+
+`setData` 里最费时的是布局：三百来个节点起就要几百毫秒，一万个要好几秒。顶层节点有 `layoutWorker` 个（缺省 300）起，`setData` 把布局放到 Web Worker 里算，页面不卡：
+
+- `setData` 在主线程上校验、整理，马上返回问题（`layout-incomplete` 也在里面：注入的布局先查过了）。
+- 前一张图留着（第一次就是空的），这期间的调用作用在它上面。布局算好了，新数据一步换上：发 `hero`、`layers`、`expanded`，再发 `pending: false` 的 `layout`，然后 `ready()` resolve。
+- 又来了新的 `setData`，就顶掉在算的那次（worker 停掉）。`dispose` 也停掉它。
+- 没有 `Worker`（测试、服务端渲染）、用了注入的布局、节点数不到门槛、worker 加载不了（内容安全策略不让、打包器没带上文件）时，在主线程算。结果一样；`layoutInfo.worker` 说明是哪种。
+
+```ts
+interface LayoutInfo {
+  pending: boolean   // true：worker 还在算；false：新数据画上了
+  worker: boolean    // 布局是在 Web Worker 里算的
+  nodes: number      // 布局的顶层节点数，各层加起来
+  ms: number         // 从 setData 到画上用了多少毫秒；还在算时是 0
+}
+
+strata.setData(data)            // 马上返回问题
+await strata.ready()            // 新数据画上了
+strata.select('c:order')
+```
+
+worker 是 `dist/layout/worker.js`（d3-force 打在里面，不引别的文件），写法是 `new Worker(new URL('../layout/worker.js', import.meta.url), { type: 'module' })`：Vite、webpack 5、Rollup 加 `@web/rollup-plugin-import-meta-assets`、Parcel、Next.js 都不用配置就认得。见[打包器](getting-started.zh-CN.md#打包工具)。插件自己布局的图（`ctx.layoutOf`，看变化插件用它布局两版的合集）仍在主线程算。
+
+### 缓存布局
+
+布局是确定的：同样的数据，同样的位置。不想每次加载都算一遍，就在不怕卡的地方（构建步骤、服务端）算一次，存成 JSON，再注入进来：
+
+```ts
+// 构建步骤（Node）
+import { resolve, layoutStrata, layoutToJSON } from 'kgstrata/headless'
+const { resolved } = resolve(data)
+// 引擎用的盘面半径：26，随最大那层的节点数长
+const most = Math.max(...resolved.layers.map((l) => l.nodes.length))
+const layout = layoutStrata(resolved, { radius: 26 * Math.max(1, Math.sqrt(most / 110)) })
+writeFileSync('layout.json', JSON.stringify(layoutToJSON(layout)))
+
+// 浏览器
+import { layoutFromJSON } from 'kgstrata/headless'
+const cached = layoutFromJSON(await (await fetch('/layout.json')).json())
+const strata = new Strata(host, { layout: () => cached })
+strata.setData(data) // 立刻画上，不算布局
+```
+
+注入的布局会和数据对一遍（`checkLayout`）。数据后来变了（有缓存里没摆的节点），`setData` 返回一条 `layout-incomplete`，自己算布局（大图照样在 worker 里算）；这时重新生成缓存。用了 `anchor` 选项的话，`layoutStrata` 也传上 `anchor`。
+
 ## `kgstrata` 的其他导出
 
-除了 `Strata`，核心入口还导出插件契约（`Emitter`、`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`、`ModeHandle`、`FrameInfo`、`PlatePoint`、`StrataChange`、`StrataEvents`、`ViewSlot`、`Spotlight`），类型 `HeroInfo`、`HoverInfo`、`NodeInfo`、`SelectInfo`、`SelectSource`、`LayerInfo`、`LayoutProvider`、`ShotName`、`ShotOptions`、`Inset`、`PointerPosition`、`StrataOptions`、`StrataView`、`FitOptions`、`LabelOptions`、`LabelMode`，以及 [`kgstrata/headless`](headless.zh-CN.md) 的全部。
+除了 `Strata`，核心入口还导出插件契约（`Emitter`、`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`、`ModeHandle`、`FrameInfo`、`PlatePoint`、`StrataChange`、`StrataEvents`、`ViewSlot`、`Spotlight`），类型 `HeroInfo`、`HoverInfo`、`NodeInfo`、`SelectInfo`、`SelectSource`、`LayerInfo`、`LayoutInfo`、`LayoutProvider`、`ShotName`、`ShotOptions`、`Inset`、`PointerPosition`、`StrataOptions`、`StrataView`、`FitOptions`、`LabelOptions`、`LabelMode`，以及 [`kgstrata/headless`](headless.zh-CN.md) 的全部。
 
 模型、样式、渲染器、每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）不从这里导出：它们在 `kgstrata/internals`，给接管画面的插件用，**不受 semver 保护**（见 [plugins.zh-CN.md](plugins.zh-CN.md#kgstratainternals)）。

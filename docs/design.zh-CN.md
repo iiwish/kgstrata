@@ -175,7 +175,7 @@
 | 模块 | 输入 → 输出 |
 |---|---|
 | `resolve.ts` | `StrataData` → `Normalized`（什么都不丢）→ `Resolved`（按展开状态收起、上卷） |
-| `layout.ts` | `Resolved` → `StrataLayout`（位置、对应块、映射线分类；确定性，同输入同输出） |
+| `layout/*` | `Resolved` → `StrataLayout`（位置、对应块、映射线分类；确定性，同输入同输出）：`strata.ts` 整张图，`primary.ts` 基准层的力导，`aligned.ts` 其余的层，`ring.ts` 外圈，`importance.ts` 重要度，`children.ts`（`placeChildren`），`union.ts`（`unionData`）。`worker.ts` 在 Web Worker 里跑 `layoutStrata`，`background.ts` 是引擎这一头 |
 | `styler.ts` | 数据 + 布局 + 交互状态 + 强调串 → `Looks`（平时、悬停、聚焦、强调） |
 | `pipeline.ts` | 每帧的管线：① 基础样式 → ② 叠加层 → ③ 隐藏层的淡出 |
 | `plugin.ts` | 插件契约（`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`）、事件、视图状态的登记 |
