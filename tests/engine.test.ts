@@ -997,6 +997,23 @@ describe('名字的规则', () => {
     expect(labelOf(s, 'tbl:orders')).toBe(0)
   })
 
+  it('maxWidth：交给渲染器，缺省 160；0 和 Infinity 不截，不合法的按缺省', () => {
+    const widthOf = (s: InstanceType<typeof Strata>) => (s as unknown as { renderer: { labelMaxWidth: number } }).renderer.labelMaxWidth
+    const s = new Strata(host, { labels: { maxWidth: 220 } })
+    expect(widthOf(s)).toBe(220)
+    expect(s.labels).toEqual({ maxWidth: 220 })
+    s.setLabels({})
+    expect(widthOf(s)).toBe(160)
+    s.setLabels({ maxWidth: 0 })
+    expect(widthOf(s)).toBe(0)
+    s.setLabels({ maxWidth: Infinity })
+    expect(widthOf(s)).toBe(0)
+    s.setLabels({ maxWidth: -1 })
+    expect(widthOf(s)).toBe(160)
+    s.setLabels({ maxWidth: NaN })
+    expect(widthOf(s)).toBe(160)
+  })
+
   it('没有数据时 setLabels 也收下，setData 之后生效', () => {
     const s = new Strata(host)
     s.setLabels({ mode: 'hover' })

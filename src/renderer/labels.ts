@@ -23,6 +23,34 @@ const STEM = 9 // 节点到标签的短竖线（px）
 const PAD = 3
 /** 一屏最多显示的标签数（缺省；LabelOptions.max 可以改） */
 export const MAX_SHOWN = 160
+/** 名字最宽多少 CSS 像素，超出的截断加省略号（缺省；LabelOptions.maxWidth 可以改，0 = 不截） */
+export const MAX_WIDTH = 160
+const ELLIPSIS = '\u2026'
+
+// 按字素切：中日韩、带变音符号的字、emoji 都不会从中间切开。没有 Intl.Segmenter 时按码点切
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+function graphemes(text: string): string[] {
+  return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text)
+}
+
+/**
+ * 截到 max 像素以内：放得下原样返回，放不下取最长的前缀加省略号（二分，宽度用 width 量）。
+ * tail（标记、徽章）不截，总是留着；宽度算在里面。
+ */
+export function truncate(text: string, tail: string, max: number, width: (s: string) => number): string {
+  if (!(max > 0) || width(text + tail) <= max) return text + tail
+  // 前缀末尾的空白去掉，省略号贴着字
+  const parts = graphemes(text)
+  let lo = 0
+  let hi = parts.length
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (width(parts.slice(0, mid).join('').trimEnd() + ELLIPSIS + tail) <= max) lo = mid
+    else hi = mid - 1
+  }
+  // 一个字都放不下也至少留一个字：只剩省略号认不出是谁
+  return parts.slice(0, Math.max(1, lo)).join('').trimEnd() + ELLIPSIS + tail
+}
 
 const vertex = /* glsl */ `
   attribute vec3 iAnchor;
@@ -60,6 +88,15 @@ const fragment = /* glsl */ `
     #include <colorspace_fragment>
   }`
 
+interface Size {
+  /** 真正画的字（截过的，含 tail） */
+  text: string
+  /** 字的宽度（逻辑像素，不含留白） */
+  tw: number
+  w: number
+  h: number
+}
+
 interface Entry {
   u0: number
   v0: number
@@ -81,6 +118,8 @@ export interface LabelItem {
   parent: number
   /** 节点自身的透明度，标签透明度乘它 */
   alpha: number
+  /** 接在名字后面、截断时也留着的一段（徽章）；没有是空串 */
+  tail?: string
 }
 
 export class Labels {
@@ -104,7 +143,7 @@ export class Labels {
   private readonly v = new Vector3()
   private readonly grid = new Map<number, number[]>()
   private rects: Float32Array
-  private sizes = new Map<string, { w: number; h: number }>()
+  private sizes = new Map<string, Size>()
   private heights: Float32Array
   /** 每个标签这一帧的缩放（近大远小） */
   private zoom: Float32Array
@@ -183,34 +222,37 @@ export class Labels {
     this.shelfX = this.shelfY = this.shelfH = 0
   }
 
-  private key(l: LabelLook, stem: boolean) {
-    return `${l.text}|${l.size}|${l.weight}|${l.mono ? 1 : 0}|${l.strike ? 1 : 0}|${stem ? 1 : 0}`
+  // 截断的宽度也在键里：同一个名字截与不截是图集里的两格
+  private key(l: LabelLook, tail: string, stem: boolean, max: number) {
+    return `${l.text}|${tail}|${l.size}|${l.weight}|${l.mono ? 1 : 0}|${l.strike ? 1 : 0}|${stem ? 1 : 0}|${l.full ? 0 : max}`
   }
 
-  /** 只量尺寸、不画：避让要先知道每个标签多大，画进图集的只是最后显示的那些 */
-  private measure(l: LabelLook, stem: boolean): { w: number; h: number } {
-    const key = this.key(l, stem)
+  /** 只量尺寸、不画：避让要先知道每个标签多大，画进图集的只是最后显示的那些。text 是截过的、真正要画的字 */
+  private measure(l: LabelLook, tail: string, stem: boolean, max: number): Size {
+    const key = this.key(l, tail, stem, max)
     const hit = this.sizes.get(key)
     if (hit) return hit
     const g = this.ctx
     g.font = `${l.weight} ${l.size * this.scale}px ${l.mono ? this.theme.mono : this.theme.font}`
-    const tw = g.measureText(l.text).width / this.scale
+    const width = (t: string) => g.measureText(t).width / this.scale
+    // max 量的是整个标签（含两边的留白）
+    const text = l.full ? l.text + tail : truncate(l.text, tail, max - PAD * 2, width)
+    const tw = width(text)
     const th = Math.ceil(l.size * 1.35)
-    const v = { w: Math.ceil(tw + PAD * 2), h: th + PAD * 2 + (stem ? STEM : 0) }
+    const v = { text, tw, w: Math.ceil(tw + PAD * 2), h: th + PAD * 2 + (stem ? STEM : 0) }
     if (this.sizes.size > 20000) this.sizes.clear()
     this.sizes.set(key, v)
     return v
   }
 
-  private entry(l: LabelLook, stem: boolean): Entry | null {
-    const key = this.key(l, stem)
+  private entry(l: LabelLook, tail: string, stem: boolean, max: number): Entry | null {
+    const key = this.key(l, tail, stem, max)
     const hit = this.entries.get(key)
     if (hit) return hit
     const s = this.scale
     const g = this.ctx
+    const { w, h, text, tw } = this.measure(l, tail, stem, max)
     g.font = `${l.weight} ${l.size * s}px ${l.mono ? this.theme.mono : this.theme.font}`
-    const tw = g.measureText(l.text).width / s
-    const { w, h } = this.measure(l, stem)
     const th = Math.ceil(l.size * 1.35)
     const pw = w * s
     const ph = h * s
@@ -233,9 +275,9 @@ export class Labels {
     g.globalCompositeOperation = 'lighter'
     g.lineWidth = 3.2 * s
     g.strokeStyle = 'rgb(0,255,0)'
-    g.strokeText(l.text, cx, cy)
+    g.strokeText(text, cx, cy)
     g.fillStyle = 'rgb(255,0,0)'
-    g.fillText(l.text, cx, cy)
+    g.fillText(text, cx, cy)
     if (l.strike) g.fillRect(x + PAD * s, cy - 0.6 * s, tw * s, 1.3 * s)
     if (stem) {
       g.fillStyle = 'rgb(110,0,0)'
@@ -250,9 +292,9 @@ export class Labels {
 
   /**
    * items 顺序固定（槽位 = 下标），这样淡入淡出才连得上。
-   * width / height：画布的 CSS 像素尺寸。
+   * width / height：画布的 CSS 像素尺寸。maxWidth：名字最宽多少 CSS 像素（0 = 不截；LabelLook.full 的不截）。
    */
-  update(items: LabelItem[], camera: Camera, width: number, height: number, dt: number, focusDist = 0, max = MAX_SHOWN) {
+  update(items: LabelItem[], camera: Camera, width: number, height: number, dt: number, focusDist = 0, max = MAX_SHOWN, maxWidth = MAX_WIDTH) {
     const n = Math.min(items.length, this.capacity)
     const heights = this.heights
     // 1. 投影、量尺寸（不画）
@@ -262,7 +304,7 @@ export class Labels {
     for (let i = 0; i < n; i++) {
       const it = items[i]
       if (it.look.alpha * it.alpha <= 0.01 && this.shown[i] < 0.01) continue
-      const sz = this.measure(it.look, it.parent < 0)
+      const sz = this.measure(it.look, it.tail ?? '', it.parent < 0, maxWidth)
       // 近大远小：字号是在镜头对准的距离上的大小，近处放大、远处缩小，夹在 0.78 到 1.4 倍之间
       let k = 1
       if (focusDist > 0) {
@@ -348,7 +390,7 @@ export class Labels {
         const target = accepted[i] ? items[i].look.alpha * items[i].alpha : 0
         if (pass === 0) this.shown[i] += (target - this.shown[i]) * k
         if (this.shown[i] < 0.01 || !onScreen[i]) continue
-        const e = this.entry(items[i].look, items[i].parent < 0)
+        const e = this.entry(items[i].look, items[i].tail ?? '', items[i].parent < 0, maxWidth)
         if (!e) {
           full = true
           break

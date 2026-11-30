@@ -33,7 +33,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `layoutWorker` | `boolean \| number` | `false` | 打开后大图的布局放到 Web Worker 里算。`true`：顶层节点（各层加起来）300 个起；数字：自己定门槛（`0` 是总在 worker 里）；`false`：总在主线程，和 0.3 一样。打开后，大图的 `setData` 在画上之前就返回。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `hidden` | `string[]` | `[]` | 一开始就隐藏的层。 |
 | `expanded` | `string[]` | `[]` | 一开始就展开的节点（子节点画出来）。 |
-| `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，和一屏的上限。之后用 `setLabels` 换。见[名字](#名字)。 |
+| `labels` | `LabelOptions` | 处处 `auto` | 哪些名字出：一个缺省的模式，按层、按节点类型、按节点的覆盖，一屏的上限，和名字最宽多少。之后用 `setLabels` 换。见[名字](#名字)。 |
 | `nodeStyles` | `Record<string, NodeStyle>` | 内置的几种 | 节点的 `type` → `{ shape?, mono?, childNoun? }`，盖在 `DEFAULT_NODE_STYLES` 上。见 [data.zh-CN.md](data.zh-CN.md#节点nodespec)。 |
 | `locale` | `Locale`（`string`） | `'en'` | 问题描述、报错、面板和插件文字的语言。内置 `'en'`、`'zh-CN'`，别的先 `registerLocale`。code 不变。之后用 `setLocale` 换。 |
 | `messages` | `Partial<Record<MessageKey, string>>` | — | 按实例覆盖个别文案，不管现在是什么语言。见 [theming-and-i18n.zh-CN.md](theming-and-i18n.zh-CN.md)。 |
@@ -51,6 +51,7 @@ interface LabelOptions {
   types?: Record<string, LabelMode>   // 节点的 type → 模式
   nodes?: Record<string, LabelMode>   // 节点的 id → 模式
   max?: number                        // 一屏最多几个名字，缺省 160
+  maxWidth?: number                   // 名字最宽多少 CSS 像素，更长的截断加「…」；缺省 160，0 = 不截
 }
 ```
 
@@ -64,6 +65,8 @@ interface LabelOptions {
 
 越具体的越优先：`nodes`，再 `types`，再 `layers`，最后 `mode`。不认得的值当没写。重要度是 `NodeSpec.importance`，没写就按同层里的连接数排名（展开出来的子节点在兄弟之间排）。屏幕上会压住的名字仍然互相避让，重要的先占位（`always` 的最先），最多画 `max` 个。展开出来的子节点（字段）按同样的规则；`auto` 下父节点展开着名字就出。自己画名字的插件模式（看变化、审计）照它们自己的规则。
 
+长名字截到 `maxWidth` 个 CSS 像素（按镜头对准的距离量，近处的字跟着整块标签一起放大），末尾加省略号：不然一个 `ods_external_data_procurement_contract_detail` 这样的长表名就能横跨半个屏幕，把周围的名字都挤掉。截的位置按读者眼里的「字」算，中日韩文字、带变音符号的字母、emoji 都不会从中间切开。指着或选中的节点、它点亮的邻居、回放的路径上的节点出全名；审计回答里的节点、看变化时指着和选中的节点也是。避让按实际画出来的宽度算。`maxWidth: 0`（或 `Infinity`）不截。
+
 ```ts
 new Strata(host, {
   labels: {
@@ -73,6 +76,7 @@ new Strata(host, {
   },
 })
 strata.setLabels({ mode: 'always', max: 300 })
+strata.setLabels({ maxWidth: 240 })     // 名字可以长一些
 ```
 
 ## 属性

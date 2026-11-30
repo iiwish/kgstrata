@@ -455,6 +455,8 @@ function looksOf(st: AuditState, time: number): Looks {
     const core = lit?.core.has(i) ?? false
     const lb = o.label!
     const hub = m.base.nodes[i].mag <= 1
+    // 回答里的、指着的：名字出全
+    lb.full = on || i === st.hovered
     o.ring = null
     o.halo = null
     if (p === Part.Outside) {

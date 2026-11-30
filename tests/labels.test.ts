@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { layoutStrata } from '../src/layout'
 import { buildModel, type Model } from '../src/model'
 import { normalize, project } from '../src/resolve'
+import { truncate } from '../src/renderer/labels'
 import { Styler, type StyleState } from '../src/styler'
 import type { LabelOptions, StrataData } from '../src/types'
 
@@ -124,5 +125,69 @@ describe('LabelOptions', () => {
     const m = model(50)
     const a = alphas(m, { mode: 'nope' as never, nodes: { o49: 'show' as never } })
     expect(shown(m, a, 'o')).toBe(40)
+  })
+})
+
+describe('长名字截断', () => {
+  // 假的量宽：拉丁字母 7 像素，中日韩 13 像素，省略号 8 像素（大致是 12.5px 等宽字和黑体）
+  const width = (t: string) => Array.from(t).reduce((w, ch) => w + (ch === '\u2026' ? 8 : /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 13 : 7), 0)
+
+  it('放得下的原样；放不下的取最长的前缀加省略号，不超过上限', () => {
+    expect(truncate('orders', '', 100, width)).toBe('orders')
+    const long = 'ods_external_data_procurement_contract_detail'
+    const cut = truncate(long, '', 150, width)
+    expect(cut.endsWith('\u2026')).toBe(true)
+    expect(width(cut)).toBeLessThanOrEqual(150)
+    // 再多一个字就放不下了
+    const kept = cut.slice(0, -1)
+    expect(width(long.slice(0, kept.length + 1) + '\u2026')).toBeGreaterThan(150)
+    expect(long.startsWith(kept)).toBe(true)
+  })
+
+  it('0、负数、Infinity 不截', () => {
+    const long = 'x'.repeat(200)
+    expect(truncate(long, '', 0, width)).toBe(long)
+    expect(truncate(long, '', -5, width)).toBe(long)
+    expect(truncate(long, '', Infinity, width)).toBe(long)
+  })
+
+  it('中日韩按字截，emoji 和组合字符不从中间切开', () => {
+    const cut = truncate('订单（含历史版本、拆单记录与跨境清关状态）', '', 100, width)
+    expect(cut).toBe('订单（含历史版\u2026')
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+    const cut2 = truncate(`ab${family}cdefghijklmnop`, '', 40, width)
+    // 要么整个 emoji 都在，要么都不在
+    expect(cut2.includes('\u{1F468}') === cut2.includes('\u{1F467}')).toBe(true)
+  })
+
+  it('徽章不截，总是留在最后；前缀末尾的空白去掉', () => {
+    const cut = truncate('customer membership points', '  3', 120, width)
+    expect(cut.endsWith('\u2026  3')).toBe(true)
+    expect(width(cut)).toBeLessThanOrEqual(120)
+    expect(cut).not.toMatch(/ \u2026/)
+  })
+
+  it('一个字都放不下也留一个字', () => {
+    expect(truncate('订单明细', '', 5, width)).toBe('订\u2026')
+  })
+})
+
+describe('哪些名字出全', () => {
+  const fulls = (m: Model, s: Partial<StyleState>) => {
+    const L = new Styler(m).resolve(state(s))
+    return (id: string) => !!L.nodes[m.index.get(id)!].label!.full
+  }
+  it('平时都截；指着的节点和它点亮的邻居出全；选中的一直出全', () => {
+    const m = model(22)
+    expect(m.base.nodes.some((n) => fulls(m, {})(n.id))).toBe(false)
+    const hovered = fulls(m, { hover: m.index.get('o5')! })
+    expect(hovered('o5')).toBe(true)
+    expect(hovered('o4')).toBe(true)
+    expect(hovered('o6')).toBe(true)
+    expect(hovered('o9')).toBe(false)
+    // 选中 o5、指着别处：选中的仍然出全
+    const both = fulls(m, { selected: m.index.get('o5')!, hover: m.index.get('o15')! })
+    expect(both('o5')).toBe(true)
+    expect(both('o15')).toBe(true)
   })
 })

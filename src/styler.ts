@@ -382,6 +382,8 @@ export class Styler {
       lb.weight = order[i] > 0 || lit[i] === 2 ? 600 : r.labelWeight
       lb.priority = prio
       lb.mono = n.mono
+      // 被指着的、它点亮的、强调串里的：名字出全，不截
+      lb.full = order[i] > 0 || i === s.selected || (focus >= 0 && lit[i] > 0)
     }
 
     // 边

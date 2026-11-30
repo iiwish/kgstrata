@@ -33,7 +33,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `layoutWorker` | `boolean \| number` | `false` | Opt in to laying out large graphs in a Web Worker. `true`: from 300 top-level nodes (all layers together); a number: your own threshold (`0` = always); `false`: always on the main thread, as in 0.3. With it on, `setData` returns before large data is drawn. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `hidden` | `string[]` | `[]` | Layer ids hidden at start. |
 | `expanded` | `string[]` | `[]` | Node ids expanded at start (their children are drawn). |
-| `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, and a limit per screen. `setLabels` changes it later. See [Labels](#labels). |
+| `labels` | `LabelOptions` | `auto` everywhere | Which names are drawn: a mode, overrides per layer, node type and node, a limit per screen and the widest name. `setLabels` changes it later. See [Labels](#labels). |
 | `nodeStyles` | `Record<string, NodeStyle>` | built-ins | Node `type` → `{ shape?, mono?, childNoun? }`. Merged over `DEFAULT_NODE_STYLES`. See [data.md](data.md#nodes-nodespec). |
 | `locale` | `Locale` (`string`) | `'en'` | Language of issue messages, error messages, panel and plugin text. Built in: `'en'`, `'zh-CN'`; others need `registerLocale` first. Codes do not change. `setLocale` changes it later. |
 | `messages` | `Partial<Record<MessageKey, string>>` | — | Overrides single texts for this instance, whatever the language. See [theming-and-i18n.md](theming-and-i18n.md). |
@@ -51,6 +51,7 @@ interface LabelOptions {
   types?: Record<string, LabelMode>   // node type → mode
   nodes?: Record<string, LabelMode>   // node id → mode
   max?: number                        // names on screen at most, default 160
+  maxWidth?: number                   // widest name in CSS px, longer ones end in '…'; default 160, 0 = never cut
 }
 ```
 
@@ -64,6 +65,8 @@ What each mode means at rest (pointing at a node always shows its name and its n
 
 The most specific rule wins: `nodes`, then `types`, then `layers`, then `mode`. Unknown values count as not given. Importance is `NodeSpec.importance`, or the node's rank by degree in its layer (expanded children: among their siblings). Names that would overlap on screen still give way to each other, more important first (`always` names go first), and at most `max` are drawn. Expanded children (fields) follow the same rules; under `auto` their names show while their parent is expanded. Plugin modes that draw their own names (comparing, auditing) keep their own rules.
 
+Long names are cut to `maxWidth` CSS pixels (measured at the focus distance, so nearer names grow with the rest of the label) and end in an ellipsis: one long table name such as `ods_external_data_procurement_contract_detail` would otherwise span half the screen and push every name around it out. Names are cut between characters as the reader sees them, so CJK text, accents and emoji are never split. The node you point at or select, the neighbours it lights up and the nodes of a played path show their full names; so do the nodes the audit answers with and the pointed-at or selected node while comparing. Collision avoidance uses the width actually drawn. `maxWidth: 0` (or `Infinity`) never cuts.
+
 ```ts
 new Strata(host, {
   labels: {
@@ -73,6 +76,7 @@ new Strata(host, {
   },
 })
 strata.setLabels({ mode: 'always', max: 300 })
+strata.setLabels({ maxWidth: 240 })     // allow longer names
 ```
 
 ## Properties
