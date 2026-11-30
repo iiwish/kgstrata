@@ -184,7 +184,7 @@ const paths: PathItem[] = [
 |---|---|---|
 | `paths` | `readonly PathItem[]` | `{ id, question, nodes }`. |
 | `path` | `PathApi \| null` | Plugin API. Default: the `'path'` plugin from `<StrataCanvas plugins>`. |
-| `nodeInfo` | `(id) => { label, layer }` | Name and layer shown for each step. Default: looked up in `strata.data` (`nodeInfoFrom`). |
+| `nodeInfo` | `(id) => { label, layer }` | Name and layer shown for each step. Default: looked up in `strata.data` (`nodeInfoFrom(data, locale)`; names given per language in the panel's language). |
 | `active` / `onActiveChange` | `string \| null` / `(id) => void` | Controlled selection. |
 | `progress` | `PathProgress` | Supply progress directly (SSR, tests). |
 

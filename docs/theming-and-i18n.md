@@ -21,7 +21,7 @@ new Strata(host, { locale: 'zh-CN' }) // 'en' (default) | 'zh-CN' | any register
 
 It does not change anything meant for programs: issue codes, error codes, relation types, kgdiff predicates. Branch on `code`, never on `message`.
 
-Switch it later with `strata.setLocale(locale)`. The `locale` event fires, React panels re-render, the next issues and errors use the new language, and the diff plugin re-compares in it (unless it has its own `locale`). Issues already returned are not rewritten.
+Switch it later with `strata.setLocale(locale)`. The `locale` event fires, React panels re-render, the next issues and errors use the new language, and the diff plugin re-compares in it (unless it has its own `locale`). Node labels and layer, group and relation names given per language ([`LocalizedText`](data.md#names-in-several-languages)) switch too, without a new layout, so one dataset can serve several languages. Issues already returned are not rewritten.
 
 ### Overriding single texts: `messages`
 

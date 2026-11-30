@@ -120,7 +120,7 @@ diff.exit()                         // 回到全景
 await diff.show(before, after, { replaces: { 'onto:party': ['onto:person', 'onto:company'] } })
 ```
 
-对比时展开或收起节点，会按新的展开状态重新比一遍。收起时，表里加了一个字段表现为“这张表变了”（收着的子节点是它的一项属性）和“映射的分量变了”。`setLocale`（插件没有自己的 `locale` 时）和 `setTheme` 也会重新比一遍。重新比过以后，视图的 `layer`、`t`、`selectedHunk`（那处变化的 id 还在的话）接着用。
+对比时展开或收起节点，会按新的展开状态重新比一遍。收起时，表里加了一个字段表现为“这张表变了”（收着的子节点是它的一项属性）和“映射的分量变了”。`setLocale`（插件没有自己的 `locale`，或者两版里有按语言给的名字时）和 `setTheme` 也会重新比一遍。按语言给的名字（[`LocalizedText`](data.zh-CN.md#多种语言的名字)）两版都先按实例的语言挑出来再比，所以换语言永远不算改名；只改了另一种语言的名字，换到那种语言才看得到。重新比过以后，视图的 `layer`、`t`、`selectedHunk`（那处变化的 id 还在的话）接着用。
 
 ### 视图状态
 

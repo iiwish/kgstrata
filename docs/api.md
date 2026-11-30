@@ -163,7 +163,7 @@ interface Inset { top?: number; right?: number; bottom?: number; left?: number }
 
 | Method | Returns | Meaning |
 |---|---|---|
-| `setLocale(locale: Locale, messages?)` | `void` | Switches the language; with `messages`, also replaces the text overrides. Later issue messages, errors, tooltip nouns and React panels follow. Emits `locale`. The diff plugin re-compares in the new language unless it was given its own `locale`. Issues already returned are not rewritten. |
+| `setLocale(locale: Locale, messages?)` | `void` | Switches the language; with `messages`, also replaces the text overrides. Later issue messages, errors, tooltip nouns and React panels follow. Names given per language ([`LocalizedText`](data.md#names-in-several-languages)) are picked again and redrawn without a new layout; selection, expanded nodes and camera stay. Emits `locale` (and `layers` when there are such names). The diff plugin re-compares in the new language unless it was given its own `locale`. Issues already returned are not rewritten. |
 | `text(key: MessageKey, vars?)` | `string` | One text in the instance's language, with its overrides. |
 | `setTheme(overrides: DeepPartial<Theme>)` | `void` | Replaces the theme. `overrides` apply on top of `DARK`, like the option (so `setTheme({})` returns to `DARK`). Rebuilds the clear colour, backdrop, plates, label atlas and node and line colours (group colours are re-taken from the new palette). Layout, selection, hidden layers, expanded nodes and camera do not change. Plugins get `onChange('theme')`; emits `theme`. |
 | `setLabels(labels: LabelOptions)` | `void` | Replaces the label rules (`setLabels({})` returns to `auto` everywhere). Takes effect on the next frame; layout, selection and camera do not change. See [Labels](#labels). |
@@ -226,7 +226,7 @@ Subscribe with `strata.on(name, cb)`; the callback receives the value in the sec
 | `tick` | `number` | Every rendered frame, with the engine clock in seconds. |
 | `focus` | `string \| null` | The focused layer changed (one layer only): `focusLayer()`, `setView({ focus })`, the top shot (focuses the layer, or clears focus before stacking), a mode taking over while a layer is focused (`null`). The payload is always the new `strata.focus`. |
 | `hero` | `HeroInfo` | The hero, its weights or the follow flag change; after `setData` and `setView`. |
-| `layers` | `LayerInfo[]` | Visibility changes; after `setData`, `setView`, and when a mode takes over or releases. |
+| `layers` | `LayerInfo[]` | Visibility changes; after `setData`, `setView`, and when a mode takes over or releases; after `setLocale` when layer names are given per language. |
 | `expanded` | `string[]` | The set of expanded nodes changes (the new `strata.expanded`); after `setData`. |
 | `contextlost` | `null` | The WebGL context was lost. The loop is paused. |
 | `contextrestored` | `null` | The context is back; resources are re-uploaded and the loop resumes. |
@@ -237,11 +237,12 @@ Subscribe with `strata.on(name, cb)`; the callback receives the value in the sec
 ```ts
 interface NodeInfo {
   id: string                 // node id
-  label: string              // as drawn (a diff mode may show a new name)
+  label: string              // as drawn, in the current language (a diff mode may show a new name)
+  type: string | null        // the node's type (entity, table, field…); null when the data gives none
   layer: string              // layer id
-  layerName: string          // layer name
+  layerName: string          // layer name, in the current language
   group: string | null       // group id, "grouping/group"
-  groupName: string | null   // group name
+  groupName: string | null   // group name, in the current language
   folds: number              // number of folded children; > 0 means it can be expanded
   childNoun: string | null   // what those children are called (NodeStyle.childNoun, in the current language)
   expanded: boolean

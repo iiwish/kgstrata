@@ -105,7 +105,7 @@ export function auditMappings(data: StrataData, opts: AuditOptions = {}): Mappin
   const maxHops = Math.max(0, Math.floor(opts.maxHops ?? 3))
   const maxPaths = Math.max(1, Math.floor(opts.maxPaths ?? 3))
   const throughUnmapped = opts.throughUnmapped ?? false
-  const resolved = project(normalize(data).data, [])
+  const resolved = project(normalize(data, { locale }).data, [])
   const ids = resolved.layers.map((l) => l.id)
   const layerOf = new Map<string, number>()
   resolved.layers.forEach((l, i) => l.nodes.forEach((n) => layerOf.set(n.id, i)))

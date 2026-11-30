@@ -39,6 +39,7 @@ export type {
   GroupTerritory,
   GroupingSpec,
   LayerSpec,
+  LocalizedText,
   LayoutOptions,
   LinkClass,
   MappingBlock,

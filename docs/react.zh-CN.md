@@ -184,7 +184,7 @@ const paths: PathItem[] = [
 |---|---|---|
 | `paths` | `readonly PathItem[]` | `{ id, question, nodes }`。 |
 | `path` | `PathApi \| null` | 插件的接口，缺省用 `<StrataCanvas plugins>` 里装的 `'path'`。 |
-| `nodeInfo` | `(id) => { label, layer }` | 每一步显示的名字和层，缺省从 `strata.data` 里查（`nodeInfoFrom`）。 |
+| `nodeInfo` | `(id) => { label, layer }` | 每一步显示的名字和层，缺省从 `strata.data` 里查（`nodeInfoFrom(data, locale)`；按语言给的名字按面板的语言挑）。 |
 | `active` / `onActiveChange` | `string \| null` / `(id) => void` | 受控的选中。 |
 | `progress` | `PathProgress` | 直接给进度（服务端渲染、测试）。 |
 

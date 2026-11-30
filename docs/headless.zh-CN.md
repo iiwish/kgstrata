@@ -21,7 +21,7 @@ npm install kgstrata
 | 导出 | 用途 |
 |---|---|
 | `validate(data, { locale? })` | 返回 `DataIssue` 列表，不抛异常。见 [data.zh-CN.md](data.zh-CN.md#校验)。 |
-| `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`。丢掉有问题的项、补齐缺省，别的都留着（子节点和它们的关系也在）。 |
+| `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`。丢掉有问题的项、补齐缺省，别的都留着（子节点和它们的关系也在）。按语言给的名字按 `locale`（缺省 `'en'`）挑，`Normalized`、`Resolved` 里都是字符串；见 [data.zh-CN.md](data.zh-CN.md#多种语言的名字)。 |
 | `project(normalized, expanded?)` | `Resolved`：按展开了哪些节点生成要画的图。子节点收进祖先，关系上卷。 |
 | `resolve(data, opts?)` | `normalize` 加上全部收起的 `project`：`{ resolved, issues }`。 |
 | `relationId(relation)` | 关系没写 id 时得到的 id：`source\|type\|target`。 |
@@ -36,8 +36,8 @@ npm install kgstrata
 | `scaleAt(d, secondaryScale?)`、`levelAt(d)` | 离主角 `d` 层远的层的缩放和亮度。 |
 | `bridgesOf(layerOf, cross, hidden)` | 穿过隐藏层的连接。 |
 | `auditMappings(data, opts?)` | 上层的每条关系能不能经下层的连接走通，下层的每条连接上层有没有交代，哪些节点没有映射。见[审计映射](#审计映射)。 |
-| `DARK`、`createTheme`、`backdropOf`、`MESSAGES`、`message`、`localeOf`、`DEFAULT_LOCALE`、`StrataError` | 主题和语言的数据。 |
-| 契约的类型 | 输入（`StrataData`、`LayerSpec`、`NodeSpec`、`RelationSpec`、`GroupingSpec`、`GroupSpec`、`NodeStyle`、`NodeShape`、`Attrs`、`AttrValue`、`DataIssue`），和上面这些函数收、交的东西（`Normalized`、`NormalNode`、`NormalRelation`、`Resolved`、`ResolvedLayer`、`ResolvedNode`、`ResolvedEdge`、`ResolvedLink`、`ResolvedGroup`、`StrataLayout`、`StrataLayoutJSON`、`LayoutOptions`、`PlacedNode`、`MappingBlock`、`BlockType`、`LinkClass`、`GroupTerritory`，审计的 `AuditOptions`、`MappingAudit`、`RelationAudit`、`JoinAudit`、`JoinPath`）。每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）只在 `kgstrata/internals`。 |
+| `DARK`、`createTheme`、`backdropOf`、`MESSAGES`、`message`、`localeOf`、`DEFAULT_LOCALE`、`StrataError` | 主题和语言的数据。`pickText(value, locale)` 按 `normalize` 的办法挑 `LocalizedText`。 |
+| 契约的类型 | 输入（`StrataData`、`LayerSpec`、`NodeSpec`、`RelationSpec`、`GroupingSpec`、`GroupSpec`、`NodeStyle`、`NodeShape`、`LocalizedText`、`Attrs`、`AttrValue`、`DataIssue`），和上面这些函数收、交的东西（`Normalized`、`NormalNode`、`NormalRelation`、`Resolved`、`ResolvedLayer`、`ResolvedNode`、`ResolvedEdge`、`ResolvedLink`、`ResolvedGroup`、`StrataLayout`、`StrataLayoutJSON`、`LayoutOptions`、`PlacedNode`、`MappingBlock`、`BlockType`、`LinkClass`、`GroupTerritory`，审计的 `AuditOptions`、`MappingAudit`、`RelationAudit`、`JoinAudit`、`JoinPath`）。每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）只在 `kgstrata/internals`。 |
 
 ## 在 CI 里校验
 

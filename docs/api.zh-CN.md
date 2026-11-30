@@ -163,7 +163,7 @@ interface Inset { top?: number; right?: number; bottom?: number; left?: number }
 
 | 方法 | 返回 | 含义 |
 |---|---|---|
-| `setLocale(locale: Locale, messages?)` | `void` | 换语言；给了 `messages` 连文案覆盖一起换。之后的问题描述、报错、悬停提示的名词、React 面板跟着换。发 `locale`。看变化插件没指定语言时按新语言重新比一遍。已经返回过的问题不会改。 |
+| `setLocale(locale: Locale, messages?)` | `void` | 换语言；给了 `messages` 连文案覆盖一起换。之后的问题描述、报错、悬停提示的名词、React 面板跟着换。按语言给的名字（[`LocalizedText`](data.zh-CN.md#多种语言的名字)）重新挑、重画，不重新布局；选中、展开、镜头都不动。发 `locale`（有这样的名字时还发 `layers`）。看变化插件没指定语言时按新语言重新比一遍。已经返回过的问题不会改。 |
 | `text(key: MessageKey, vars?)` | `string` | 按实例的语言和覆盖取一条字。 |
 | `setTheme(overrides: DeepPartial<Theme>)` | `void` | 换主题。`overrides` 和选项一样盖在 `DARK` 上（`setTheme({})` 就回到 `DARK`）。重建清屏色、背景、盘面、标签图集、节点和线的颜色（组的颜色按新色板重取）。布局、选中、隐藏的层、展开的节点、镜头都不动。插件的 `onChange` 收到 `'theme'`；发 `theme`。 |
 | `setLabels(labels: LabelOptions)` | `void` | 换名字的规则（`setLabels({})` 回到处处 `auto`）。下一帧生效；布局、选中、镜头都不动。见[名字](#名字)。 |
@@ -226,7 +226,7 @@ strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 | `tick` | `number` | 每画一帧，带引擎的时钟（秒）。 |
 | `focus` | `string \| null` | 聚焦的层变了（只在一层时）：`focusLayer()`、`setView({ focus })`、俯视镜头（聚焦这一层；几层时叠看前先清掉聚焦）、聚焦着的时候模式接管（`null`）。带的总是新的 `strata.focus`。 |
 | `hero` | `HeroInfo` | 主角、分量或跟随开关变了；`setData`、`setView` 之后。 |
-| `layers` | `LayerInfo[]` | 显示/隐藏变了；`setData`、`setView` 之后；模式接管和交还时。 |
+| `layers` | `LayerInfo[]` | 显示/隐藏变了；`setData`、`setView` 之后；模式接管和交还时；层名按语言给时 `setLocale` 之后。 |
 | `expanded` | `string[]` | 展开的节点变了（带的是新的 `strata.expanded`）；`setData` 之后。 |
 | `contextlost` | `null` | WebGL 上下文丢了，循环停下。 |
 | `contextrestored` | `null` | 上下文还回来了，资源重新上传，循环接着跑。 |
@@ -237,11 +237,12 @@ strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 ```ts
 interface NodeInfo {
   id: string                 // 节点的 id
-  label: string              // 画出来的名字（对比时可能是新名字）
+  label: string              // 画出来的名字，按现在的语言（对比时可能是新名字）
+  type: string | null        // 节点的 type（entity、table、field……）；数据里没写是 null
   layer: string              // 层的 id
-  layerName: string          // 层的名字
+  layerName: string          // 层的名字，按现在的语言
   group: string | null       // 组的 id，“维度/组”
-  groupName: string | null   // 组的名字
+  groupName: string | null   // 组的名字，按现在的语言
   folds: number              // 收着几个子节点；大于 0 就能展开
   childNoun: string | null   // 子节点叫什么（NodeStyle.childNoun，按现在的语言挑好）
   expanded: boolean

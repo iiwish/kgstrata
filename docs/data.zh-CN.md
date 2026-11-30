@@ -55,7 +55,7 @@ const data: StrataData = {
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | `string` | 层之间不重复。 |
-| `name` | `string` | 显示在盘边和层列表里。 |
+| `name` | `LocalizedText` | 显示在盘边和层列表里。写字符串或者按语言写，见[多种语言的名字](#多种语言的名字)。 |
 | `grouping` | `string?` | 这一层按哪个分组维度着色、分区。不写用第一个维度。 |
 
 层数不限。两层是核心场景（本体在上，表在下）；上面加一层指标、下面加一层看板，做法一样。引擎挑一层做布局的**基准**（和别的层映射最多的那层，或者 `anchor` 选项指定的），别的层向它对齐。
@@ -66,7 +66,7 @@ const data: StrataData = {
 |---|---|---|
 | `id` | `string` | **所有层**里都不重复。 |
 | `layer` | `string` | 层的 id。 |
-| `label` | `string` | 显示的名字。 |
+| `label` | `LocalizedText` | 显示的名字：字符串，或者按语言写（`{ en: 'Order', 'zh-CN': '订单' }`）。没写或写得不对时用 id。 |
 | `type` | `string?` | 它是什么：`'relation'`、`'table'`、`'field'`，或者你自己的类型。经 `nodeStyles` 决定形状。 |
 | `parent` | `string?` | 包含它的节点（同一层）。见[包含和上卷](#包含和上卷)。 |
 | `groups` | `Record<string, string>?` | 分组维度的 id → 组的 id。一个节点可以在几个维度里各属一组。 |
@@ -104,7 +104,7 @@ new Strata(host, {
 | `id` | `string?` | 不写就是 `` `${source}\|${type ?? ''}\|${target}` ``（`relationId()`）。同一对节点之间有几条同类型的关系时要自己写。 |
 | `source`、`target` | `string` | 节点的 id。 |
 | `type` | `string?` | `'fk'`、`'落地'`……上卷和对比两版时按 `type` 认是不是同一种关系。 |
-| `label` | `string?` | 显示的文字，缺省用 `type`。 |
+| `label` | `LocalizedText?` | 显示的文字，字符串或者按语言写，缺省用 `type`。 |
 | `weight` | `number?` | 正数，缺省 1。映射的分量是“对上了多少”，比如对上了几个字段。 |
 | `primary` | `boolean?` | 指定它是主映射。只对跨层的关系有意义，优先于 `weight`。 |
 | `attrs` | `Attrs?` | 别的信息：口径条件、join 键。不画出来；`kgstrata/diff` 会比较它。 |
@@ -112,14 +112,31 @@ new Strata(host, {
 ### 分组：`GroupingSpec` 和 `GroupSpec`
 
 ```ts
-interface GroupingSpec { id: string; name?: string; groups: GroupSpec[] }
-interface GroupSpec { id: string; name: string; color?: string /* #rrggbb */ }
+interface GroupingSpec { id: string; name?: LocalizedText; groups: GroupSpec[] }
+interface GroupSpec { id: string; name: LocalizedText; color?: string /* #rrggbb */ }
 ```
 
 - 每层用一个维度（`layer.grouping`，缺省第一个）。节点的颜色来自它在这个维度里的组；没有组的节点是中性色。
 - 基准层按它那个维度的组分成扇区，同组的节点挨在一起，颜色成片而不是碎点。
 - 组的 id 只要在本维度里不重复。内部的组 id 是 `"维度/组"`：`highlightGroup()` 和 `strata.group` 用这个全称（`highlightGroup` 也认只写组 id，不重名时）。
 - 没写 `color` 的组按顺序从 `theme.palette` 取色。
+
+### 多种语言的名字
+
+给人看的名字（`NodeSpec.label`、`LayerSpec.name`、`GroupSpec.name`、`GroupingSpec.name`、`RelationSpec.label`）都是 `LocalizedText`：一个字符串，或者按语言写的对象，和 `NodeStyle.childNoun` 一样。
+
+```ts
+type LocalizedText = string | { [locale: string]: string }
+
+{ id: 'onto:company', layer: 'onto', label: { en: 'Company', 'zh-CN': '企业' } }
+{ id: 'tbl:company', layer: 'table', label: 'company' } // 各种语言都一样
+```
+
+- 对象顺着实例语言的回退链找（`fallbackChain(locale)`：登记的语言、它的回退、……，最后是 `'en'`），都没有就用第一项。所以 `{ 'zh-CN': '顾客' }` 在英文里也显示 `顾客`，而不是 id。
+- 名字在整理数据时挑（`normalize(data, { locale })`），往后的东西（`Resolved`、`NodeInfo.label`、`LayerInfo.name`、注入的布局、插件）看到的都是字符串。`setLocale` 会重新挑一遍，重画名字、盘边的字和面板；布局、选中、展开、镜头都不动。数据里只有字符串时 `setLocale` 不碰它。
+- `strata.data` 是原样的输入，对象还是对象。自己要从里面拿名字显示，用 `pickText(value, strata.locale)`。
+- 看变化（`kgstrata/diff`）比的是按现在的语言挑出来的名字：字符串和这种语言下同名的对象算一样，换语言永远不算改名。只改了另一种语言的名字，要换到那种语言才看得到。
+- 名字既不是字符串、也不是字符串组成的对象（数字、`null`、空对象、值不是字符串的对象）时报 `bad-label`，换成 id（关系换成 `type`）。
 
 ## 包含和上卷
 
@@ -192,6 +209,7 @@ interface DataIssue {
 | `duplicate-relation` | error | 两条关系显式写了相同的 `id`。 | 后面的丢掉。 |
 | `duplicate-relation` | warning | 两条没写 `id` 的关系生成了相同的 id。 | 后面的丢掉。请给它们写上 id。 |
 | `self-relation` | warning | `source === target`。 | 留在数据里，但不会画出来。 |
+| `bad-label` | warning | 节点的 label，层、组、分组维度、关系的名字既不是字符串，也不是“语言 → 字符串”的对象。 | 这一项照用，名字换成 id（关系换成它的 `type`）。 |
 
 `bad-weight`、`duplicate-relation` 各对应两种情况，`message` 会说是哪一种。消息有英文和简体中文；`code` 不随语言变。
 

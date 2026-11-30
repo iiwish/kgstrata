@@ -34,7 +34,7 @@ const DOMAINS: { id: string; name: Text; color: string }[] = [
   { id: 'service', name: ['售后', 'After-sales'], color: '#bfe86a' },
 ]
 
-export function groups(lang: DemoLang = 'zh'): GroupSpec[] {
+export function groups(lang: DemoLang = 'zh'): (GroupSpec & { name: string })[] {
   return DOMAINS.map((d) => ({ id: d.id, name: say(d.name, lang), color: d.color }))
 }
 export const GROUPS: GroupSpec[] = groups('zh')

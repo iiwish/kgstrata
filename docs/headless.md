@@ -21,7 +21,7 @@ npm install kgstrata
 | Export | Purpose |
 |---|---|
 | `validate(data, { locale? })` | List of `DataIssue`. Never throws. See [data.md](data.md#validation). |
-| `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`. Drops broken items, fills defaults, keeps everything else (children and their relations included). |
+| `normalize(data, { nodeStyles?, palette?, locale? })` | `{ data: Normalized, issues }`. Drops broken items, fills defaults, keeps everything else (children and their relations included). Names given per language are picked in `locale` (default `'en'`), so `Normalized` and `Resolved` hold plain strings; see [data.md](data.md#names-in-several-languages). |
 | `project(normalized, expanded?)` | `Resolved`: the graph to draw for a set of expanded node ids. Folds children into ancestors and rolls up their relations. |
 | `resolve(data, opts?)` | `normalize` + `project` with everything collapsed: `{ resolved, issues }`. |
 | `relationId(relation)` | The id a relation gets when it has none: `source\|type\|target`. |
@@ -36,8 +36,8 @@ npm install kgstrata
 | `scaleAt(d, secondaryScale?)`, `levelAt(d)` | Scale and brightness of a layer `d` steps from the hero. |
 | `bridgesOf(layerOf, cross, hidden)` | Connections across hidden layers. |
 | `auditMappings(data, opts?)` | Whether each relation of the upper layer can be walked through joins of the lower layer, whether each join is accounted for above, and which nodes have no mapping. See [Audit the mappings](#audit-the-mappings). |
-| `DARK`, `createTheme`, `backdropOf`, `MESSAGES`, `message`, `localeOf`, `DEFAULT_LOCALE`, `StrataError` | Theme and language data. |
-| the contract types | The input (`StrataData`, `LayerSpec`, `NodeSpec`, `RelationSpec`, `GroupingSpec`, `GroupSpec`, `NodeStyle`, `NodeShape`, `Attrs`, `AttrValue`, `DataIssue`) and what the functions above take and return (`Normalized`, `NormalNode`, `NormalRelation`, `Resolved`, `ResolvedLayer`, `ResolvedNode`, `ResolvedEdge`, `ResolvedLink`, `ResolvedGroup`, `StrataLayout`, `StrataLayoutJSON`, `LayoutOptions`, `PlacedNode`, `MappingBlock`, `BlockType`, `LinkClass`, `GroupTerritory`, and for the audit `AuditOptions`, `MappingAudit`, `RelationAudit`, `JoinAudit`, `JoinPath`). The per-frame render types (`Looks`, `NodeLook`, `EdgeLook`, `BaseNode`, …) are only in `kgstrata/internals`. |
+| `DARK`, `createTheme`, `backdropOf`, `MESSAGES`, `message`, `localeOf`, `DEFAULT_LOCALE`, `StrataError` | Theme and language data. `pickText(value, locale)` picks a `LocalizedText` the way `normalize` does. |
+| the contract types | The input (`StrataData`, `LayerSpec`, `NodeSpec`, `RelationSpec`, `GroupingSpec`, `GroupSpec`, `NodeStyle`, `NodeShape`, `LocalizedText`, `Attrs`, `AttrValue`, `DataIssue`) and what the functions above take and return (`Normalized`, `NormalNode`, `NormalRelation`, `Resolved`, `ResolvedLayer`, `ResolvedNode`, `ResolvedEdge`, `ResolvedLink`, `ResolvedGroup`, `StrataLayout`, `StrataLayoutJSON`, `LayoutOptions`, `PlacedNode`, `MappingBlock`, `BlockType`, `LinkClass`, `GroupTerritory`, and for the audit `AuditOptions`, `MappingAudit`, `RelationAudit`, `JoinAudit`, `JoinPath`). The per-frame render types (`Looks`, `NodeLook`, `EdgeLook`, `BaseNode`, …) are only in `kgstrata/internals`. |
 
 ## Validate in CI
 

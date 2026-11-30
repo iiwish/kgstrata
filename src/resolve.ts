@@ -3,10 +3,11 @@
 // normalize 整理（补缺省、丢掉出错的项，别的什么都不丢）；
 // project 按“展开了哪些节点”收起、上卷，按层装好。
 
-import { DEFAULT_LOCALE, message, type Locale, type MessageKey } from './locale.js'
+import { DEFAULT_LOCALE, message, pickText, type Locale, type MessageKey } from './locale.js'
 import { DARK } from './theme.js'
 import type {
   DataIssue,
+  LocalizedText,
   NodeStyle,
   NormalNode,
   NormalRelation,
@@ -35,7 +36,7 @@ export interface ResolveOptions {
   nodeStyles?: Record<string, NodeStyle>
   /** Groups without a colour take colours from it in order; default: the palette of `DARK`. */
   palette?: readonly string[]
-  /** Language of issue messages (`DataIssue.message`); default `'en'`. Codes do not change. */
+  /** Language of issue messages (`DataIssue.message`) and of the names given per language (`LocalizedText`); default `'en'`. Codes do not change. */
   locale?: Locale
 }
 
@@ -56,6 +57,30 @@ export function relationId(r: RelationSpec): string {
   return r.id ?? `${r.source}|${r.type ?? ''}|${r.target}`
 }
 
+/** 名字能不能用：字符串，或者至少有一种语言、每个值都是字符串的普通对象 */
+function isText(value: unknown): value is LocalizedText {
+  if (typeof value === 'string') return true
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const vals = Object.values(value)
+  return vals.some((v) => typeof v === 'string') && vals.every((v) => v === undefined || typeof v === 'string')
+}
+
+/** 按语言挑出名字；没给或给得不对是 undefined（调用的地方用缺省的：id、关系的类型） */
+function textIn(value: unknown, locale: Locale | undefined): string | undefined {
+  return isText(value) ? (pickText(value, locale) ?? undefined) : undefined
+}
+
+/** Whether any name is given per language (internal: `setLocale` skips re-normalizing without one). */
+export function hasLocalizedText(data: StrataData): boolean {
+  const rec = (v: unknown) => v !== null && typeof v === 'object'
+  return (
+    data.layers.some((l) => rec(l.name)) ||
+    data.nodes.some((n) => rec(n.label)) ||
+    data.relations.some((r) => rec(r.label)) ||
+    (data.groupings ?? []).some((g) => rec(g.name) || g.groups.some((x) => rec(x.name)))
+  )
+}
+
 /** Checks the data and lists the issues. An `error` with `id` makes that item unusable (it is dropped); an `error` without `id` (wrong contract version) makes the whole input unusable; a `warning` is usable but probably a mistake. Never throws. */
 export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssue[] {
   const locale = opts.locale ?? DEFAULT_LOCALE
@@ -73,9 +98,11 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       warn('duplicate-grouping', { grouping: g.id }, g.id)
       continue
     }
+    if (g.name !== undefined && !isText(g.name)) warn('bad-label', { item: g.id }, g.id)
     const ids = new Set<string>()
     for (const x of g.groups) {
       if (ids.has(x.id)) warn('duplicate-group', { grouping: g.id, group: x.id }, x.id)
+      else if (!isText(x.name)) warn('bad-label', { item: x.id }, x.id)
       ids.add(x.id)
     }
     groupings.set(g.id, ids)
@@ -88,6 +115,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     if (l.grouping !== undefined && !groupings.has(l.grouping)) warn('unknown-grouping', { layer: l.id, grouping: l.grouping }, l.id)
+    if (!isText(l.name)) warn('bad-label', { item: l.id }, l.id)
     layers.add(l.id)
   }
 
@@ -104,6 +132,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     nodes.set(n.id, { layer: n.layer, parent: n.parent })
+    if (!isText(n.label)) warn('bad-label', { item: n.id }, n.id)
     for (const [dim, gid] of Object.entries(n.groups ?? {})) {
       if (!groupings.get(dim)?.has(gid)) warn('unknown-group', { node: n.id, grouping: dim, group: gid }, n.id)
     }
@@ -143,6 +172,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
       continue
     }
     rels.add(id)
+    if (r.label !== undefined && !isText(r.label)) warn('bad-label', { item: id }, id)
     if (r.source === r.target) warn('self-relation', { relation: id }, id)
     if (r.weight !== undefined && !(Number.isFinite(r.weight) && r.weight > 0)) warn('bad-weight', { relation: id }, id, 'issue.bad-relation-weight')
   }
@@ -157,6 +187,8 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
   const bad = new Set(issues.filter((i) => i.level === 'error' && i.id !== undefined).map((i) => `${i.code}:${i.id}`))
   const styles = { ...DEFAULT_NODE_STYLES, ...opts.nodeStyles }
   const palette = opts.palette ?? DARK.palette
+  // 按语言给的名字在这里挑成字符串：往后（布局、样式、对比、面板）只见字符串。换语言重新整理一遍，布局照用
+  const locale = opts.locale
 
   // ── 分组 ──
   const groups: ResolvedGroup[] = []
@@ -169,7 +201,7 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
       const id = groupKey(g.id, x.id)
       if (groupIds.has(id)) continue
       groupIds.add(id)
-      groups.push({ id, name: x.name, color: x.color ?? palette[groups.length % palette.length], grouping: g.id })
+      groups.push({ id, name: textIn(x.name, locale) ?? x.id, color: x.color ?? palette[groups.length % palette.length], grouping: g.id })
     }
   }
   const firstGrouping = data.groupings?.[0]?.id
@@ -181,7 +213,8 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
     if (layerAt.has(l.id)) continue
     layerAt.set(l.id, layers.length)
     const grouping = l.grouping !== undefined && groupingIds.has(l.grouping) ? l.grouping : firstGrouping
-    layers.push(grouping !== undefined ? { id: l.id, name: l.name, grouping } : { id: l.id, name: l.name })
+    const name = textIn(l.name, locale) ?? l.id
+    layers.push(grouping !== undefined ? { id: l.id, name, grouping } : { id: l.id, name })
   }
 
   // ── 节点 ──
@@ -197,7 +230,7 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
     const gid = grouping !== undefined && n.groups !== undefined && Object.hasOwn(n.groups, grouping) ? n.groups[grouping] : undefined
     const key = grouping !== undefined && gid !== undefined ? groupKey(grouping, gid) : undefined
     const style = n.type !== undefined && Object.hasOwn(styles, n.type) ? styles[n.type] : undefined
-    const node: NormalNode = { id: n.id, layer: li, label: n.label }
+    const node: NormalNode = { id: n.id, layer: li, label: textIn(n.label, locale) ?? n.id }
     if (key !== undefined && groupIds.has(key)) node.group = key
     if (n.type !== undefined) node.type = n.type
     if (style?.shape !== undefined) node.shape = style.shape
@@ -222,7 +255,8 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
     seenRel.add(id)
     const rel: NormalRelation = { id, source: r.source, target: r.target, weight: r.weight !== undefined && Number.isFinite(r.weight) && r.weight > 0 ? r.weight : 1 }
     if (r.type !== undefined) rel.type = r.type
-    if (r.label !== undefined) rel.label = r.label
+    const label = textIn(r.label, locale)
+    if (label !== undefined) rel.label = label
     if (r.primary) rel.primary = true
     if (r.attrs) rel.attrs = r.attrs
     relations.push(rel)

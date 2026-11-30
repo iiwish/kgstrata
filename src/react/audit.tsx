@@ -4,9 +4,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { auditColors, type AuditApi, type AuditColors, type AuditTarget, type MappingAudit } from '../audit/index.js'
 import type { Strata } from '../engine/index.js'
-import { DEFAULT_LOCALE, message, type MessageKey } from '../locale.js'
+import { DEFAULT_LOCALE, message, pickText, type Locale, type MessageKey } from '../locale.js'
 import type { StrataData } from '../types.js'
-import { usePlugin, useStrataOr, useStrataState, useText } from './context.js'
+import { useLocale, usePlugin, useStrataOr, useStrataState, useText } from './context.js'
 import type { PanelProps } from './panels.js'
 import { cx, type TextFn } from './store.js'
 
@@ -77,10 +77,10 @@ export function auditItems(audit: MappingAudit, label: (id: string) => string = 
   return ORDER.flatMap((g) => out.filter((x) => x.group === g))
 }
 
-/** 节点 id → 名字、层 id → 层名（按实例的数据） */
-function namesOf(data: StrataData | null | undefined) {
-  const nodes = new Map((data?.nodes ?? []).map((n) => [n.id, n.label ?? n.id]))
-  const layers = new Map((data?.layers ?? []).map((l) => [l.id, l.name]))
+/** 节点 id → 名字、层 id → 层名（按实例的数据；按语言给的名字挑面板的语言） */
+function namesOf(data: StrataData | null | undefined, locale: Locale) {
+  const nodes = new Map((data?.nodes ?? []).map((n) => [n.id, pickText(n.label, locale) ?? n.id]))
+  const layers = new Map((data?.layers ?? []).map((l) => [l.id, pickText(l.name, locale) ?? l.id]))
   return { node: (id: string) => nodes.get(id) ?? id, layer: (id: string) => layers.get(id) ?? id }
 }
 
@@ -110,7 +110,8 @@ export function AuditPanel(props: AuditPanelProps) {
   const live = useAudit(api)
   const audit = props.current !== undefined ? props.current : live.audit
   const selected = live.selected
-  const names = useMemo(() => namesOf(strata?.data), [strata, audit])
+  const locale = useLocale(strata, props.locale)
+  const names = useMemo(() => namesOf(strata?.data, locale), [strata, audit, locale])
   const items = useMemo(() => (audit ? auditItems(audit, names.node, t) : []), [audit, names, t])
   const [open, setOpen] = useState<Partial<Record<AuditGroup, boolean>>>({})
   if (!audit) return null
