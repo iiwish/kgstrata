@@ -92,6 +92,8 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
   }
 
   const nodes = new Map<string, { layer: string; parent?: string }>()
+  // 还在用旧名 weight 的节点：最后合成一条提醒，不逐个报
+  const oldWeight: string[] = []
   for (const n of data.nodes) {
     if (nodes.has(n.id)) {
       err('duplicate-node', { node: n.id }, n.id)
@@ -105,8 +107,12 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
     for (const [dim, gid] of Object.entries(n.groups ?? {})) {
       if (!groupings.get(dim)?.has(gid)) warn('unknown-group', { node: n.id, grouping: dim, group: gid }, n.id)
     }
-    if (typeof n.weight === 'number' && !(n.weight >= 0 && n.weight <= 1)) warn('bad-weight', { node: n.id }, n.id, 'issue.bad-node-weight')
+    if (typeof n.importance === 'number') {
+      if (!(n.importance >= 0 && n.importance <= 1)) warn('bad-importance', { node: n.id }, n.id)
+    } else if (typeof n.weight === 'number' && !(n.weight >= 0 && n.weight <= 1)) warn('bad-weight', { node: n.id }, n.id, 'issue.bad-node-weight')
+    if (n.weight !== undefined) oldWeight.push(n.id)
   }
+  if (oldWeight.length > 0) warn('deprecated-weight', { node: oldWeight[0], count: oldWeight.length }, oldWeight[0])
   for (const [id, n] of nodes) {
     if (n.parent === undefined) continue
     const p = nodes.get(n.parent)
@@ -197,7 +203,12 @@ export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: 
     if (style?.shape !== undefined) node.shape = style.shape
     if (style?.mono !== undefined) node.mono = style.mono
     if (n.parent !== undefined && !bad.has(`unknown-parent:${n.id}`) && !bad.has(`parent-layer:${n.id}`) && !bad.has(`parent-cycle:${n.id}`)) node.parent = n.parent
-    if (typeof n.weight === 'number' && Number.isFinite(n.weight)) node.weight = n.weight
+    // 重要度：importance 优先，旧名 weight 兜底；两个字段都填上同一个值（读 ResolvedNode.weight 的老代码照常）
+    const imp = typeof n.importance === 'number' && Number.isFinite(n.importance) ? n.importance : typeof n.weight === 'number' && Number.isFinite(n.weight) ? n.weight : undefined
+    if (imp !== undefined) {
+      node.importance = imp
+      node.weight = imp
+    }
     if (n.attrs) node.attrs = n.attrs
     nodes.push(node)
   }

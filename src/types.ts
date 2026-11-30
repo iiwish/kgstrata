@@ -32,7 +32,12 @@ export interface NodeSpec {
   parent?: string
   /** Groups: grouping id → group id (a table grouped by domain and by database has two entries). */
   groups?: Record<string, string>
-  /** Importance 0..1; default from the number of connections. */
+  /**
+   * Importance 0..1: size, brightness and which names go first. Default: the node's rank by number of
+   * connections within its layer (expanded children: among their siblings).
+   */
+  importance?: number
+  /** @deprecated Use `importance` (same meaning; `importance` wins when both are given). */
   weight?: number
   attrs?: Attrs
 }
@@ -91,7 +96,7 @@ export interface NodeStyle {
 /**
  * When a node's name is drawn at rest. Pointing at a node always shows its name and its neighbours'.
  * - `auto`: the engine decides. Small layers show every name; large ones show the most important
- *   (by `NodeSpec.weight`, else degree) and the long tail appears on hover. Supporting layers show fewer.
+ *   (by `NodeSpec.importance`, else degree) and the long tail appears on hover. Supporting layers show fewer.
  * - `always`: always drawn, also on supporting layers (fainter there); it still gives way to a name it would overlap.
  * - `hover`: only while it or a neighbour is pointed at.
  */
@@ -153,6 +158,9 @@ export interface ResolvedNode {
   mono?: boolean
   /** The node containing it (same layer). In `Resolved` only expanded children have it; top-level nodes do not. */
   parent?: string
+  /** Importance 0..1 from the data (`NodeSpec.importance`, else its deprecated `weight`); absent when not given. The layout clamps it. */
+  importance?: number
+  /** @deprecated Read `importance`. `normalize` sets both to the same value; the layout reads `importance` first. */
   weight?: number
   attrs?: Attrs
   /** Descendants folded into it and not drawn (ids). Absent when there are none. */
@@ -249,7 +257,7 @@ export interface PlacedNode {
   /** Nesting depth: 0 for top-level nodes, 1 for expanded children, 2 further in… */
   depth: number
   degree: number
-  /** 0..1, connection-count percentile within the layer. */
+  /** 0..1: the node's `importance` when given, else its connection-count percentile within the layer (expanded children: among their siblings). */
   importance: number
   /** The mapping blocks it is in (indexes in `blocks`). Nodes of middle layers can be in a block above and one below; empty when in none. */
   blocks: number[]

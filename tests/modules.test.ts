@@ -91,7 +91,7 @@ describe('引入闭包', () => {
 
   it('不带渲染的入口：没有 three，也没有 kgdiff', () => {
     const { files, packages } = closure('headless.ts')
-    expect(files).toContain(`${ROOT}layout.ts`)
+    expect(files).toContain(`${ROOT}layout/index.ts`)
     expect(packages.filter((p) => p === 'three' || p.startsWith('three/') || p.startsWith('@kgdiff/'))).toEqual([])
     expect(files.some((f) => f.startsWith(`${ROOT}renderer/`))).toBe(false)
   })
