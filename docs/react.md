@@ -242,7 +242,7 @@ Node names come from `strata.data`. `auditItems(audit, label?, t?)` returns the 
 
 Colours are CSS custom properties on `:root`. Override them on `:root` or on any ancestor.
 
-The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it. `themeVars(theme)` returns the same map (`--kgs-bg` and `--kgs-overlay` from `background`; `--kgs-text`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track` from `label.primary`; `--kgs-text-2` from `label.secondary`; `--kgs-text-3` from `plate.caption`; `--kgs-accent*` from `accent`), `themeRule(selector, vars)` the CSS, for a container of your own.
+The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it. `themeVars(theme)` returns the same map (`--kgs-bg` and `--kgs-overlay` from `background`; `--kgs-text`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track` from `label.primary`; `--kgs-text-2` from `label.secondary`; `--kgs-text-3` from `plate.caption`; `--kgs-accent*` from `accent`; with the light theme, `--kgs-mark` from `accent` too), `themeRule(selector, vars)` the CSS, for a container of your own.
 
 
 | Variable | Default | Used for |
@@ -261,7 +261,7 @@ The theme feeds them too: `<StrataCanvas>` writes the variables that follow from
 | `--kgs-track` | `rgba(255, 255, 255, 0.14)` | Slider tracks, switch |
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | Layer badge background |
 | `--kgs-badge-text` | `#ffcf8a` | Layer badge text |
-| `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | Layer marker bar |
+| `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | Layer marker bar (the light theme sets it to `accent`) |
 
 Transitions are switched off under `prefers-reduced-motion: reduce`.
 

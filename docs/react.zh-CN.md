@@ -242,7 +242,7 @@ const PLUGINS = [auditPlugin()] as const
 
 颜色都是 `:root` 上的 CSS 变量，在 `:root` 或任意外层容器上改。
 
-主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。`themeVars(theme)` 给出同一张表（`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`），`themeRule(选择器, 变量)` 给出 CSS，自己的容器也能用。
+主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。`themeVars(theme)` 给出同一张表（`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`；亮色主题下 `--kgs-mark` 也来自 `accent`），`themeRule(选择器, 变量)` 给出 CSS，自己的容器也能用。
 
 
 | 变量 | 缺省 | 用在 |
@@ -261,7 +261,7 @@ const PLUGINS = [auditPlugin()] as const
 | `--kgs-track` | `rgba(255, 255, 255, 0.14)` | 滑杆轨道、开关 |
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | 层徽标的底色 |
 | `--kgs-badge-text` | `#ffcf8a` | 层徽标的字 |
-| `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | 层前面的小条 |
+| `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | 层前面的小条（亮色主题下设成 `accent`） |
 
 系统开着“减少动态效果”时，过渡动画都关掉。
 
