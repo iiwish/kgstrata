@@ -2,7 +2,11 @@ import { Strata } from 'kgstrata'
 import { diffPlugin } from 'kgstrata/diff'
 import { after, before } from './versions'
 
-const strata = new Strata(document.getElementById('app')!, { hero: 'onto' })
+// Follow the system colour scheme: `scheme: 'light'` is the built-in light theme, `{}` the dark one.
+const light = matchMedia('(prefers-color-scheme: light)')
+const themeOf = (isLight: boolean) => (isLight ? { scheme: 'light' as const } : {})
+const strata = new Strata(document.getElementById('app')!, { hero: 'onto', theme: themeOf(light.matches) })
+light.addEventListener('change', (e) => strata.setTheme(themeOf(e.matches)))
 const diff = strata.use(diffPlugin())
 strata.setData(after)
 

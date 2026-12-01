@@ -268,6 +268,9 @@ export class Styler {
       const w = s.stage ? (s.stage.levels[li] ?? 1) : 1
       L.layers[li] = s.focusLayer === null ? w : s.focusLayer === li ? 1 : 0.18
     }
+    // 配角层额外退多少（theme.recede）按“比最重的那层轻多少”算：两层一样重时（主次滑杆在中间）谁也不是配角，都不退
+    const top = Math.max(...L.layers, 1e-6)
+    const recede = (li: number) => theme.recede + (1 - theme.recede) * Math.min(1, L.layers[li] / top)
     L.neutral = 0
     L.ripples.length = 0
     // 指着某样东西、强调一串节点时，地面退后一步：对比来自压暗别的
@@ -356,7 +359,7 @@ export class Styler {
         lab = 0
       } else if (layerOn < 1) {
         // 配角层再退一步（theme.recede；夜景是 1，不变）
-        intensity *= (0.6 + 0.4 * layerOn) * (theme.recede + (1 - theme.recede) * layerOn)
+        intensity *= (0.6 + 0.4 * layerOn) * recede(n.layer)
         halo *= layerOn
       }
       if (side > 0 && !lit[i] && order[i] === 0) {
@@ -482,7 +485,7 @@ export class Styler {
       if (s.focusLayer !== null && (a.layer !== s.focusLayer || b.layer !== s.focusLayer)) {
         alpha *= 0.15
         flow = 0
-      } else if (la < 1) alpha *= e.kind === 'cross' ? 1 : la * (theme.recede + (1 - theme.recede) * la)
+      } else if (la < 1) alpha *= e.kind === 'cross' ? 1 : la * Math.min(recede(a.layer), recede(b.layer))
       o.alpha = alpha
       o.width = width
       o.intensity = intensity

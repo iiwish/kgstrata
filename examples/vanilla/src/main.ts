@@ -3,8 +3,14 @@ import { data } from './data'
 
 const host = document.getElementById('app')!
 
+// Follow the system colour scheme: `scheme: 'light'` is the built-in light theme, `{}` the dark one.
+const light = matchMedia('(prefers-color-scheme: light)')
+const themeOf = (isLight: boolean) => (isLight ? { scheme: 'light' as const } : {})
+
 try {
-  const strata = new Strata(host, { hero: 'onto' })
+  const strata = new Strata(host, { hero: 'onto', theme: themeOf(light.matches) })
+  // setTheme swaps colours in place: layout, selection and camera stay.
+  light.addEventListener('change', (e) => strata.setTheme(themeOf(e.matches)))
 
   // setData drops broken items, draws the rest, and returns what it found.
   const issues = strata.setData(data)

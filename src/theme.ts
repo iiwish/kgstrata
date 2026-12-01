@@ -202,7 +202,8 @@ export function inkOf(hex: string): string {
   // 够深的不动：LIGHT 色板里的颜色、使用者为亮底挑的颜色原样
   if (lum(c) <= target + INK_SLACK) return hex
   // 色相不变，饱和度提到站得住（浅色大多发白），再把明度降到目标亮度
-  const sat = Math.max(d / (1 - Math.abs(2 * l0 - 1) + 1e-6), 0.68)
+  // 黄的那一段饱和度再提高：不够饱和的深黄是土黄、褐色，饱和的才是金色
+  const sat = Math.max(d / (1 - Math.abs(2 * l0 - 1) + 1e-6), 0.68 + 0.3 * yellow)
   const at = (l: number): [number, number, number] => {
     const C = (1 - Math.abs(2 * l - 1)) * Math.min(1, sat)
     const X = C * (1 - Math.abs(((h / 60) % 2) - 1))

@@ -6,6 +6,8 @@
     <title>kgstrata · custom plugin</title>
     <style>
       html, body { height: 100%; margin: 0; background: #070a13; color: #e7ebf3; font: 14px/1.5 system-ui, sans-serif; }
+      /* The page behind the canvas follows the system colour scheme, like the theme in main. */
+      @media (prefers-color-scheme: light) { html, body { background: #f6f7f9; color: #1b2538; } }
       /* The engine sizes its canvas to this element every frame: it needs a real height. */
       #app { position: fixed; inset: 0; }
     </style>
