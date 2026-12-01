@@ -159,6 +159,12 @@ describe('亮色主题', () => {
     expect(light.cross).toBeCloseTo(dark.cross, 5)
     expect(mine.node).toBeCloseTo(dark.node * 0.9, 5)
     expect(looksOf(createTheme({ recede: 1 }))).toEqual(dark)
+    // 两层一样重：谁也不是配角，亮色不额外退
+    const even = { ...state, stage: { levels: [0.5, 0.5], sides: [0.5, 0.5] } }
+    const m0 = buildModel(r, lay, DARK)
+    const m1 = buildModel(r, lay, LIGHT)
+    const k = m0.base.nodes.findIndex((n) => n.layer === 1)
+    expect(new Styler(m1).resolve(even).nodes[k].intensity).toBeCloseTo(new Styler(m0).resolve(even).nodes[k].intensity, 5)
   })
 
   it('模型里的组色：亮色下压深，夜景原样', () => {

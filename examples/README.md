@@ -4,6 +4,8 @@
 
 Four small, self-contained apps. Each has its own `package.json`, `tsconfig.json` and data (four concepts, three tables, six fields).
 
+All four follow the system colour scheme: the light theme with a light system setting (`theme: { scheme: 'light' }`), the dark one otherwise, switching live with `setTheme`.
+
 | Directory | Shows | Extra packages |
 |---|---|---|
 | [`vanilla`](vanilla) | `new Strata()` + `setData`, no framework, no kgdiff | — |
@@ -40,6 +42,8 @@ Then `npm install && npm run dev`. Nothing else in the examples depends on the r
 ## 中文
 
 四个独立的小应用，各有自己的 `package.json`、`tsconfig.json` 和数据（四个本体、三张表、六个字段）。
+
+四个示例都跟着系统的浅色 / 深色设置走：系统是浅色就用亮色主题（`theme: { scheme: 'light' }`），否则用夜景，切换时用 `setTheme` 当场换。
 
 | 目录 | 演示什么 | 另装的包 |
 |---|---|---|

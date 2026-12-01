@@ -109,6 +109,8 @@ strata.setTheme({ scheme: 'light', accent: '#0b57d0' }) // light, with another a
 strata.setTheme({}) // back to DARK
 ```
 
+![The demo page in the light theme: events on top, the sides layer as the hero, and the figures below](images/panorama-light.png)
+
 The two differ in how the scene is drawn, not only in colours. `scheme` decides:
 
 | | `'dark'`: light on a dark ground | `'light'`: ink on paper |
@@ -129,7 +131,7 @@ For your own light theme start from `scheme: 'light'` and override. Setting only
 | Field | `DARK` value | Used for |
 |---|---|---|
 | `scheme` | `'dark'` | How the scene is drawn: `'dark'` light on a dark ground, `'light'` ink on paper (see above). With `'light'` the other overrides apply on top of `LIGHT` |
-| `recede` | `1` | How far supporting layers (not the hero, not the focused one) step back on top of the usual dimming: `1` adds nothing, smaller is fainter. Applies to nodes and lines within a layer; lines between layers are not affected. `0.4` in `LIGHT`: on paper everything is equally lit, so supporting layers need more |
+| `recede` | `1` | How far supporting layers (not the hero, not the focused one) step back on top of the usual dimming: `1` adds nothing, smaller is fainter. Applies to nodes and lines within a layer; lines between layers are not affected. Measured against the heaviest layer: when layers weigh the same none steps back. `0.4` in `LIGHT`: on paper everything is equally lit, so supporting layers need more |
 | `highlight` | `#ffffff` | What lit things lean towards: rings, the colour and name of lit nodes. A dark ink `#111a2e` in `LIGHT` |
 | `background` | `#070a13` | Clear colour of the canvas and the base of the backdrop gradient. Given without `backdrop`, the gradient is derived from it. Panels: `--kgs-bg`, `--kgs-overlay` |
 | `backdrop.center` / `.mid` / `.edge` | `#0e1526` / `#080b15` / `#030408` | Radial background gradient, centre to edge (the visible background) |

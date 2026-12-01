@@ -179,7 +179,7 @@ const layout = layoutStrata(resolve(data).resolved) // 位置、对应块、映�
 
 ## 参与
 
-效果页在线地址：<https://iiwish.github.io/kgstrata/>（用 `main` 上的代码构建）。想在本地跑：克隆仓库，`pnpm install && pnpm dev`（http://localhost:5207；`?layers=2`、`?layers=4`、`?stress=3000` 换数据；演示数据中文界面是三国，英文界面是特洛伊战争，从上到下都是事件、阵营、人物：阵营之间的联盟和敌对是一张图，人物之间的关系是一张图，谁效力于哪一方是映射，家族收着成员；“变化”对比的是正史和《三国演义》、荷马史诗和电影《特洛伊》。`?data=threekingdoms`、`?data=troy` 指定其中一份，`?data=shop` 换成一家虚构的网上商城（本体和物理表，上面叠指标和看板），`?lang=zh` / `?lang=en` 切换中英文）。环境、模块边界、怎么加语言、怎么跑示例见 [CONTRIBUTING.md](CONTRIBUTING.md)。改动记在 [CHANGELOG.md](CHANGELOG.md)。
+效果页在线地址：<https://iiwish.github.io/kgstrata/>（用 `main` 上的代码构建）。想在本地跑：克隆仓库，`pnpm install && pnpm dev`（http://localhost:5207；`?layers=2`、`?layers=4`、`?stress=3000` 换数据；演示数据中文界面是三国，英文界面是特洛伊战争，从上到下都是事件、阵营、人物：阵营之间的联盟和敌对是一张图，人物之间的关系是一张图，谁效力于哪一方是映射，家族收着成员；“变化”对比的是正史和《三国演义》、荷马史诗和电影《特洛伊》。`?data=threekingdoms`、`?data=troy` 指定其中一份，`?data=shop` 换成一家虚构的网上商城（本体和物理表，上面叠指标和看板），`?lang=zh` / `?lang=en` 切换中英文，`?theme=light` 用亮色主题打开）。环境、模块边界、怎么加语言、怎么跑示例见 [CONTRIBUTING.md](CONTRIBUTING.md)。改动记在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 

@@ -12,6 +12,13 @@
       #hunks { padding-left: 18px; }
       #hunks li { cursor: pointer; }
       #hunks small { display: block; color: #a6afbf; }
+      /* The page and the panel follow the system colour scheme, like the theme in main. */
+      @media (prefers-color-scheme: light) {
+        html, body { background: #f6f7f9; color: #1b2538; }
+        #panel { background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(27, 37, 56, 0.08); }
+        #panel button { background: rgba(27, 37, 56, 0.07); }
+        #hunks small { color: #56617b; }
+      }
     </style>
   </head>
   <body>
