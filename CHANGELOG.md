@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
 ### Added
 
 - **Light theme.** `theme: { scheme: 'light' }` (option or `setTheme`) draws the scene as ink on paper: lines, marks and the dot grid use normal blending, dimmed things and fog fade into the background colour, lit things get deeper instead of brighter, and bloom is off. The dot grid is neutral and nodes are flat dots with a darker rim. New `LIGHT` preset (overrides with `scheme: 'light'` apply on top of it), new theme fields `scheme`, `highlight` and `recede` (how far supporting layers step back; `0.4` in `LIGHT`), and `inkOf(color)`, which deepens a colour chosen for a dark ground; group colours from the data go through it in the light theme. The path, diff and audit plugins and the React panels follow; in the light theme `--kgs-mark` takes `accent`. The dark theme is drawn as before. The demo has a theme toggle and `?theme=light`; the four examples follow the system colour scheme. See docs/theming-and-i18n.md ("Light theme").
@@ -274,7 +276,8 @@ First public version.
 - Type declarations resolve under both `moduleResolution: "bundler"` and `"NodeNext"` (relative imports carry `.js`); `check:pack` type-checks the package both ways.
 - Documentation in English and Simplified Chinese, and four runnable examples (`examples/`).
 
-[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/iiwish/kgstrata/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/iiwish/kgstrata/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iiwish/kgstrata/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/iiwish/kgstrata/releases/tag/v0.1.0
