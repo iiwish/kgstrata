@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-08
+
 ### Added
 
 - **The React entries start with `'use client'`** (`kgstrata/react`, `/react/path`, `/react/diff`, `/react/audit`). In the Next.js App Router a Server Component can import and render `<StrataCanvas>` and the panels directly; before, importing them there failed (they use hooks and context) and you had to wrap them in a client file of your own. See docs/react.md ("Server-side rendering").
@@ -296,7 +298,8 @@ First public version.
 - Type declarations resolve under both `moduleResolution: "bundler"` and `"NodeNext"` (relative imports carry `.js`); `check:pack` type-checks the package both ways.
 - Documentation in English and Simplified Chinese, and four runnable examples (`examples/`).
 
-[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/iiwish/kgstrata/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iiwish/kgstrata/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/iiwish/kgstrata/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/iiwish/kgstrata/compare/v0.1.0...v0.2.0
