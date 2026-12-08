@@ -4,6 +4,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **The React entries start with `'use client'`** (`kgstrata/react`, `/react/path`, `/react/diff`, `/react/audit`). In the Next.js App Router a Server Component can import and render `<StrataCanvas>` and the panels directly; before, importing them there failed (they use hooks and context) and you had to wrap them in a client file of your own. See docs/react.md ("Server-side rendering").
+- **`--kgs-radius` and `--kgs-shadow`** in `kgstrata/react/styles.css`: the corner radius and the shadow of `.kgs-panel`, which were fixed values. Defaults are the values used before. With the light theme `<StrataCanvas>` (and `themeVars`) sets a lighter shadow.
+
+### Changed
+
+- **Pointing at a node goes by the size it is drawn at.** A node is hit anywhere inside its drawn disc, and where discs overlap the one in front wins; outside every disc the nearest edge within 14 CSS pixels of a centre wins, as before. Before, only the 14 pixels around the centre counted, so after zooming in the rim of a large node could not be clicked, and of two overlapping nodes the one behind could be picked.
+- **`react-dom` is no longer an (optional) peer dependency.** The library never imported it. You still install it to render React in a browser.
+- The canvas no longer asks for multisampling (`antialias`). The scene is drawn into the post-processing buffer, which never had it, so it only cost memory; the picture is the same.
+
+### Fixed
+
+- **`setTheme` built the plates twice** (dot grids, ripple and caption textures): once in the renderer, then again when the engine rebuilt the model for the new palette. They are now built once.
+- **Per-frame buffer uploads cover only what is drawn.** The instance buffers of nodes, lines, marks and labels are allocated with room to grow and were uploaded whole every frame; now only the part in use is (with three.js before r159 through `updateRange`).
+- **Layout of a large layer without groups** no longer looks every node up in a list (quadratic), and no longer spreads the whole layer into `Math.max`, which could overflow the call stack with tens of thousands of nodes. Positions are unchanged.
+- **Wrong text on labels when the label atlas overflowed twice in one frame** (very many names on screen with `labels.max` raised and `maxWidth: 0`): slots after the point where it stopped kept last frame's entries, which pointed into the cleared atlas. They are now left out for that frame.
+- `.kgs-seg` (the segmented control in `<DiffPanel>`) had a fixed white tint that was invisible on a light theme; it uses `--kgs-hover` now.
+- Docs: the feature lists in the READMEs mention the light theme, names in several languages and the layout worker; CONTRIBUTING.md lists the audit entries and the current peers.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

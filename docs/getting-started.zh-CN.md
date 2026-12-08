@@ -98,7 +98,7 @@ import.meta.hot?.dispose(() => strata.dispose())
 
 ## 打包工具
 
-核心的几个入口（`kgstrata`、`/path`、`/headless`、`/react`……）是普通的 ESM，下面这些打包工具都不用配置就能构建。有两样东西是用 `new URL('…', import.meta.url)` 找的，各打包工具的差别就在这里：布局的 Web Worker（`dist/layout/worker.js`，自成一体；打开 `layoutWorker` 选项后大图在它里面布局，见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)），和看变化入口里 kgdiff 的三个 `.wasm` 文件。打包工具没带上 worker 也不会坏：布局像 0.3 一样在主线程算，`strata.layoutInfo.worker` 是 `false`。表里是用打好的 kgstrata 包（0.4 开发中）和 kgdiff 0.12.3 实测的结果，每种构建都在浏览器里跑过（Vite 6、8 也跑了开发服务器，Next.js 也跑了服务端渲染）。在仓库里用 `pnpm check:bundlers --serve` 可以重跑构建和浏览器里的验收：
+核心的几个入口（`kgstrata`、`/path`、`/headless`、`/react`……）是普通的 ESM，下面这些打包工具都不用配置就能构建。有两样东西是用 `new URL('…', import.meta.url)` 找的，各打包工具的差别就在这里：布局的 Web Worker（`dist/layout/worker.js`，自成一体；打开 `layoutWorker` 选项后大图在它里面布局，见 [api.zh-CN.md](api.zh-CN.md#大图在-web-worker-里布局)），和看变化入口里 kgdiff 的三个 `.wasm` 文件。打包工具没带上 worker 也不会坏：布局像 0.3 一样在主线程算，`strata.layoutInfo.worker` 是 `false`。表里是用打好的 kgstrata 0.4 包和 kgdiff 0.12.3 实测的结果，每种构建都在浏览器里跑过（Vite 6、8 也跑了开发服务器，Next.js 也跑了服务端渲染）。在仓库里用 `pnpm check:bundlers --serve` 可以重跑构建和浏览器里的验收：
 
 | 打包工具 | 核心 | 布局的 worker | `kgstrata/diff` |
 |---|---|---|---|

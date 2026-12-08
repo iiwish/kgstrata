@@ -76,7 +76,10 @@ export function layoutPrimary(
   }
   const loose = nodes.filter((n) => !eff.has(n.id))
 
-  const maxDeg = Math.max(1, ...nodes.map((n) => deg(n.id)))
+  // 不用 indexOf 和展开求最大值：没有分组的大层（几万个节点）前者是平方的，后者会撑爆调用栈
+  const looseAt = new Map(loose.map((n, i) => [n.id, i]))
+  let maxDeg = 1
+  for (const n of nodes) maxDeg = Math.max(maxDeg, deg(n.id))
   // 模拟空间随节点数按面积放大：几千个节点挤在 R0 = 15 里，碰撞检测会退化成近乎两两比较
   const R0s = R0 * Math.max(1, Math.sqrt(nodes.length / 110))
   const toSim = R0s / R
@@ -92,7 +95,7 @@ export function layoutPrimary(
       half = (sectors[g].span / 2) * 0.9
       theta = sector
     } else {
-      theta = -Math.PI / 2 + (TAU * loose.indexOf(n)) / loose.length
+      theta = -Math.PI / 2 + (TAU * looseAt.get(n.id)!) / loose.length
     }
     const ax = Math.cos(theta) * rA
     const ay = Math.sin(theta) * rA

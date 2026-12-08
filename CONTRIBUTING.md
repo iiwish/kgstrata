@@ -25,8 +25,8 @@ Demo page query parameters: `?lang=zh|en` (the Chinese page shows the Three King
 
 ## Layout of the repository
 
-- `src/`: the library, and only the library: everything here is built into `dist/` (`vite.config.ts` for the js, `tsconfig.build.json` for the `.d.ts`). The engine does not depend on React. Five entry points: `index.ts` (core, stable), `path/index.ts` (path replay), `diff/index.ts` (version comparison), `headless.ts` (no rendering), `internals.ts` (model, styler and renderer types for take-over plugins; not covered by semver, so anything added there may change in a minor version).
-- `src/react/`: React wrapper and panels. Three entry points: `index.ts`, `path.tsx`, `diff.tsx`; plus the optional `styles.css`.
+- `src/`: the library, and only the library: everything here is built into `dist/` (`vite.config.ts` for the js, `tsconfig.build.json` for the `.d.ts`). The engine does not depend on React. Six entry points: `index.ts` (core, stable), `path/index.ts` (path replay), `diff/index.ts` (version comparison), `audit/index.ts` (mapping audit), `headless.ts` (no rendering), `internals.ts` (model, styler and renderer types for take-over plugins; not covered by semver, so anything added there may change in a minor version).
+- `src/react/`: React wrapper and panels. Four entry points: `index.ts`, `path.tsx`, `diff.tsx`, `audit.tsx`; plus the optional `styles.css`. The build puts `'use client'` on the first line of the four (`vite.config.ts`), and `pnpm check:pack` checks it.
 - `demo/`: the demo page (React), with its own `index.html` and `vite.config.ts`. It imports the library by package name (`kgstrata`, `kgstrata/react`…) like any user would; the config's aliases (and `paths` in `tsconfig.json`) point those names at `src/`. Not part of the package.
 - `examples/`: small standalone apps, pnpm workspace packages linked to the root's `dist/`.
 - `docs/`: documentation. English pages with a `*.zh-CN.md` counterpart. Read `docs/design.md` before changing how things look.
@@ -79,7 +79,7 @@ Each entry may import the ones above it in the tree. Rules:
 ## Dependencies
 
 - `d3-force` is a runtime dependency.
-- `three` is a peer dependency; `@kgdiff/*` (`core`, `layout`, `scene`, `compute`), `react`, `react-dom` and `@types/three` are optional peers. `@kgdiff/compute` is also a dependency of `@kgdiff/core`, but `src/diff/` imports it directly (the `wasm` option), so it is listed: with pnpm's strict layout a transitive dependency does not resolve. They are also dev dependencies for development.
+- `three` is a peer dependency; `@kgdiff/*` (`core`, `scene`, `compute`), `react` and `@types/three` are optional peers (`react-dom` is not one: the library does not import it). `@kgdiff/compute` is also a dependency of `@kgdiff/core`, but `src/diff/` imports it directly (the `wasm` option), so it is listed: with pnpm's strict layout a transitive dependency does not resolve. They are also dev dependencies for development.
 - The library build (`vite.config.ts`) treats all of them as external.
 
 ## Adding a language

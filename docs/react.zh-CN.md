@@ -240,9 +240,9 @@ const PLUGINS = [auditPlugin()] as const
 
 `import 'kgstrata/react/styles.css'` 是可选的，不引入时面板就是没有样式的结构。样式表不管位置。`.kgs-panel` 是一块毛玻璃底子，可以套在面板外面。`.kgs-canvas` 的缺省规则由组件自己带（见上），不在这个样式表里。
 
-颜色都是 `:root` 上的 CSS 变量，在 `:root` 或任意外层容器上改。
+颜色、面板的圆角和投影都是 `:root` 上的 CSS 变量，在 `:root` 或任意外层容器上改。
 
-主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。`themeVars(theme)` 给出同一张表（`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`；亮色主题下 `--kgs-mark` 也来自 `accent`），`themeRule(选择器, 变量)` 给出 CSS，自己的容器也能用。
+主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。`themeVars(theme)` 给出同一张表（`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`；亮色主题下 `--kgs-mark` 也来自 `accent`，`--kgs-shadow` 换成淡影），`themeRule(选择器, 变量)` 给出 CSS，自己的容器也能用。
 
 
 | 变量 | 缺省 | 用在 |
@@ -262,6 +262,8 @@ const PLUGINS = [auditPlugin()] as const
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | 层徽标的底色 |
 | `--kgs-badge-text` | `#ffcf8a` | 层徽标的字 |
 | `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | 层前面的小条（亮色主题下设成 `accent`） |
+| `--kgs-radius` | `12px` | `.kgs-panel` 的圆角 |
+| `--kgs-shadow` | `0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset` | `.kgs-panel` 的投影（亮色主题下换成一层淡影） |
 
 系统开着“减少动态效果”时，过渡动画都关掉。
 
@@ -270,6 +272,7 @@ const PLUGINS = [auditPlugin()] as const
 - 在服务端引入 `kgstrata/react` 是安全的：引入时不碰浏览器的全局对象。three.js 会被引入，但不会启动。
 - 服务端上 `<StrataCanvas>` 只渲染空的宿主 div 和 children；引擎在 effect 里创建，所以不会在服务端跑。面板按空状态渲染（`useStrataState` 返回上表里的空值）。
 - 客户端在 hydrate 之后才出现画布，实例建好以后面板才有内容。
+- React 的四个入口（`kgstrata/react`、`/react/path`、`/react/diff`、`/react/audit`）第一行是 `'use client'`：在 Next.js 的 App Router 里，服务端组件可以直接引入并渲染 `<StrataCanvas>` 和面板，不用自己再包一个文件。这些入口导出的东西因此都是客户端引用：hooks 和辅助函数（`themeVars`、`themeRule`、`nodeInfoFrom`、`auditItems`……）要在客户端组件里调。
 - 用 Next.js 之类的框架时，如果不想在服务端引入 three.js，就让这个组件只在客户端渲染（比如用关掉 SSR 的动态引入）。
 
 `<StrataCanvas>` 只在浏览器里用 `useLayoutEffect`（服务端换成 `useEffect`），所以 React 18 不会打“useLayoutEffect does nothing on the server”的警告（用 React 18.3.1 实测过，测试里用 `renderToString` 查着）。
