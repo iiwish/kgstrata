@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **`<StrataCanvas>` follows `options.locale`, `messages`, `theme`, `labels` and `colorBy`.** Before, `options` was read once at creation and a new value was silently ignored unless the `key` changed. Now a change of one of these calls `setLocale`, `setTheme`, `setLabels` or `setColorBy` on the same instance (a removed one goes back to its default). Values are compared by content, so inline object literals do not re-apply on every render; the first mount and strict mode's second mount call nothing. The other options are still read once (change the `key` to recreate). See docs/react.md ("Changing options").
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

@@ -140,6 +140,31 @@ export function mountStrata(
   }
 }
 
+// ─── 选项同步 ────────────────────────────────────────────────────────────────
+
+/** The `options` `<StrataCanvas>` applies to the live instance when they change by value; the others are read once at creation. */
+export const SYNCED_OPTIONS = ['locale', 'messages', 'theme', 'labels', 'colorBy'] as const satisfies readonly (keyof StrataOptions)[]
+
+/**
+ * Calls the setter of each synced option whose value differs between `prev` and `next` (by content, not by reference,
+ * so an inline object literal does not re-apply on every render). A removed option goes back to its default:
+ * `setTheme({})`, `setLabels({})`, `setColorBy({})`, `setLocale('en', {})`. Returns the names applied.
+ */
+export function syncOptions(strata: Pick<Strata, 'setLocale' | 'setTheme' | 'setLabels' | 'setColorBy'>, prev: StrataOptions, next: StrataOptions): string[] {
+  const changed = (k: (typeof SYNCED_OPTIONS)[number]) => !sameValue(prev[k], next[k])
+  const done: string[] = []
+  if (changed('theme')) (strata.setTheme(next.theme ?? {}), done.push('theme'))
+  if (changed('labels')) (strata.setLabels(next.labels ?? {}), done.push('labels'))
+  if (changed('colorBy')) (strata.setColorBy(next.colorBy ?? {}), done.push('colorBy'))
+  // 语言和文案覆盖走同一个 setLocale：只换语言时不动覆盖（传 undefined 就保留）
+  const messages = changed('messages')
+  if (changed('locale') || messages) {
+    strata.setLocale(next.locale ?? DEFAULT_LOCALE, messages ? (next.messages ?? {}) : undefined)
+    done.push('locale')
+  }
+  return done
+}
+
 // ─── 事件回调 ────────────────────────────────────────────────────────────────
 
 /** Event callback props (prop name → core event). */

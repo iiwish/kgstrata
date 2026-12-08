@@ -168,7 +168,7 @@ What to keep:
 
 ## React wrapper
 
-`kgstrata/react` only connects the engine to React: `<StrataCanvas>` creates and disposes in an effect (each strict-mode mount gets its own instance), and calls `setData` only when the `data` reference changes; `useStrataState` turns `layers`, `hero`, `expanded` and the focused layer into React state with `useSyncExternalStore`, keeping the same reference when nothing changed. Panels output only `kgs-` prefixed markup; their look is in the optional `styles.css`, their position is up to you. The boundaries hold: `react/index`, `react/path` and `react/audit` do not import kgdiff; `react/diff` gets it through `kgstrata/diff`.
+`kgstrata/react` only connects the engine to React: `<StrataCanvas>` creates and disposes in an effect (each strict-mode mount gets its own instance), calls `setData` only when the `data` reference changes, and passes changes of the options that have a setter (`locale`, `messages`, `theme`, `labels`, `colorBy`, compared by content) to those setters; `useStrataState` turns `layers`, `hero`, `expanded` and the focused layer into React state with `useSyncExternalStore`, keeping the same reference when nothing changed. Panels output only `kgs-` prefixed markup; their look is in the optional `styles.css`, their position is up to you. The boundaries hold: `react/index`, `react/path` and `react/audit` do not import kgdiff; `react/diff` gets it through `kgstrata/diff`.
 
 ## Modules
 

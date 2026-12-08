@@ -168,7 +168,7 @@
 
 ## React 封装
 
-`kgstrata/react` 只是把引擎接到 React 上：`<StrataCanvas>` 在 effect 里创建、销毁（严格模式下各建各的），`data` 的引用变了才 `setData`；`useStrataState` 用 `useSyncExternalStore` 把 `layers`、`hero`、`expanded`、点中的层变成 React 状态，内容没变不换引用。面板只出带 `kgs-` 前缀的结构，样子在可选的 `styles.css` 里，位置交给用的人。边界照旧：`react/index`、`react/path`、`react/audit` 的引入闭包里没有 kgdiff；`react/diff` 经由 `kgstrata/diff` 带上它。
+`kgstrata/react` 只是把引擎接到 React 上：`<StrataCanvas>` 在 effect 里创建、销毁（严格模式下各建各的），`data` 的引用变了才 `setData`，有 setter 的几项选项（`locale`、`messages`、`theme`、`labels`、`colorBy`，按内容比）变了就交给对应的 setter；`useStrataState` 用 `useSyncExternalStore` 把 `layers`、`hero`、`expanded`、点中的层变成 React 状态，内容没变不换引用。面板只出带 `kgs-` 前缀的结构，样子在可选的 `styles.css` 里，位置交给用的人。边界照旧：`react/index`、`react/path`、`react/audit` 的引入闭包里没有 kgdiff；`react/diff` 经由 `kgstrata/diff` 带上它。
 
 ## 模块
 

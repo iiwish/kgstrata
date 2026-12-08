@@ -8,7 +8,7 @@ import { DEFAULT_LOCALE, message, type Locale } from '../locale.js'
 import type { StrataPlugin } from '../plugin.js'
 import type { DataIssue, StrataData } from '../types.js'
 import { StrataProvider, useStrataState } from './context.js'
-import { bindEvents, cx, mountStrata, textFor, themeRule, themeVars, zeroHeightWarning, type PluginApis, type StrataEventProps, type StrataFactory } from './store.js'
+import { bindEvents, cx, mountStrata, syncOptions, textFor, themeRule, themeVars, zeroHeightWarning, type PluginApis, type StrataEventProps, type StrataFactory } from './store.js'
 
 // 开发模式：打包工具把 process.env.NODE_ENV 换成字面量；浏览器里没换（没有 process）时当作不是开发模式
 declare const process: { env: { NODE_ENV?: string } }
@@ -28,7 +28,12 @@ export const CANVAS_HOST_STYLE: Readonly<CSSProperties> = Object.freeze({ positi
 export interface StrataCanvasProps<P extends readonly StrataPlugin<unknown>[] = readonly StrataPlugin<unknown>[]> extends StrataEventProps {
   /** The data to draw. `setData` runs again only when the reference changes: memoize it (`useMemo`), or every render re-lays out. */
   data: StrataData | null | undefined
-  /** Read once at creation (like `new Strata`). Change the `key` to recreate with other options. */
+  /**
+   * Read at creation (like `new Strata`). Afterwards `locale`, `messages`, `theme`, `labels` and `colorBy` follow the prop:
+   * when one changes by value (not by reference: inline literals are fine) its setter is called on the same instance
+   * (`setLocale`, `setTheme`, `setLabels`, `setColorBy`; a removed one goes back to its default). The others are read
+   * only once: change the `key` to recreate with them.
+   */
   options?: StrataOptions
   /** Plugins installed in order after creation, before the first `setData`. Read once at creation. */
   plugins?: P
@@ -83,6 +88,8 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
   const [error, setError] = useState<{ error: unknown } | null>(null)
   /** 最后一次交给 setData 的数据：引用没变就不重新给 */
   const applied = useRef<StrataData | null | undefined>(undefined)
+  /** 实例上现在用的选项（创建时给的，或者后来同步过的）：按值比，变了才调 setter */
+  const appliedOptions = useRef<StrataOptions>({})
 
   useImperativeHandle(ref, () => strata as Strata, [strata])
   // 主题里面板要用的颜色写成容器上的 --kgs-* 变量（只写改过的那几个），setTheme 以后跟着变
@@ -90,7 +97,7 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
   const theme = useStrataState(strata, 'theme')
   const themeCss = themeRule(`[data-kgs-scope="${scope.replace(/["\\]/g, '')}"]`, themeVars(theme))
 
-  // 创建和销毁只跟着挂载走：options、plugins、create 都只在这里读一次
+  // 创建和销毁只跟着挂载走：plugins、create 和没有 setter 的选项都只在这里读一次
   useEffect(() => {
     const p = latest.current
     const res = mountStrata(host.current!, p.create ?? defaultCreate, p.options ?? {}, p.plugins ?? NO_PLUGINS, p.data)
@@ -101,6 +108,7 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
     }
     const s = res.strata
     applied.current = p.data
+    appliedOptions.current = p.options ?? {}
     // 开发模式：宿主高度是 0（父元素没给高度）时提醒一次
     if (isDev()) {
       const warning = zeroHeightWarning(host.current!.clientHeight, textFor(s))
@@ -119,6 +127,14 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
       setPlugins(new Map())
     }
   }, [])
+
+  // 有 setter 的几项选项跟着属性走：按值比，首次挂载时和创建时用的一样，不会再调一遍
+  useEffect(() => {
+    if (!strata) return
+    const next = options ?? {}
+    syncOptions(strata, appliedOptions.current, next)
+    appliedOptions.current = next
+  }, [strata, options])
 
   // 数据换了（引用变了）才重新 setData
   useEffect(() => {
