@@ -12,6 +12,7 @@ import {
   Vector2,
 } from 'three'
 import { rgb } from '../color.js'
+import { uploadFirst } from './upload.js'
 import type { Fog } from './fog.js'
 import type { Ink } from './ink.js'
 import type { EdgeLook } from '../types.js'
@@ -240,7 +241,7 @@ export class Edges {
       k++
     }
     this.geo.instanceCount = k
-    for (const attr of [this.a, this.b, this.ca, this.cb, this.style, this.flow, this.arc]) attr.needsUpdate = true
+    for (const attr of [this.a, this.b, this.ca, this.cb, this.style, this.flow, this.arc]) uploadFirst(attr, k)
     this.material.uniforms.uTime.value = time
   }
 

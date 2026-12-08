@@ -1,5 +1,6 @@
 import { type BufferGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
+import { uploadFirst } from './upload.js'
 import type { Fog } from './fog.js'
 import type { Ink } from './ink.js'
 import type { BaseNode, NodeLook, NodeShape } from '../types.js'
@@ -178,10 +179,7 @@ export class Nodes {
       this.color.setXYZ(i, c[0], c[1], c[2])
       this.params.setXYZW(i, l.intensity, l.alpha, l.ghost ? 1 : 0, SHAPE[n.shape])
     }
-    this.center.needsUpdate = true
-    this.color.needsUpdate = true
-    this.params.needsUpdate = true
-    this.size.needsUpdate = true
+    for (const attr of [this.center, this.color, this.params, this.size]) uploadFirst(attr, base.length)
   }
 
   dispose() {

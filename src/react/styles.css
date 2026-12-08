@@ -1,7 +1,7 @@
 /*
  * kgstrata/react 面板的样式（可选）：import 'kgstrata/react/styles.css'。
  * 只管面板自己的样子，不管放在哪儿：位置、宽度由用的人定。.kgs-panel 是一块毛玻璃底子，可以套在面板外面。
- * 颜色都是 CSS 变量，在 :root 或任意外层容器上改掉即可。
+ * 颜色、面板的圆角和投影都是 CSS 变量，在 :root 或任意外层容器上改掉即可。
  */
 :root {
   --kgs-bg: #04060a;
@@ -19,6 +19,8 @@
   --kgs-badge-bg: rgba(255, 190, 110, 0.18);
   --kgs-badge-text: #ffcf8a;
   --kgs-mark: linear-gradient(90deg, #9fb4ff, #9fe6ff);
+  --kgs-radius: 12px;
+  --kgs-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
 }
 
 /* 按钮清掉浏览器的样子；点击区域不小于 28px */
@@ -43,10 +45,10 @@
 .kgs-panel {
   background: var(--kgs-overlay);
   border: 1px solid var(--kgs-border);
-  border-radius: 12px;
+  border-radius: var(--kgs-radius);
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  box-shadow: var(--kgs-shadow);
 }
 
 .kgs-fallback { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; color: var(--kgs-text-3); font-size: 13px; text-align: center; }
@@ -108,7 +110,7 @@
 .kgs-diff-families { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 4px 0; font-size: 12px; }
 .kgs-diff-family { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .kgs-diff-family i { width: 7px; height: 7px; border-radius: 50%; }
-.kgs-seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--kgs-border); }
+.kgs-seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--kgs-hover); border: 1px solid var(--kgs-border); }
 .kgs-seg button { flex: 1; padding: 4px 0; border-radius: 6px; font-size: 12px; color: var(--kgs-text-2); }
 .kgs-seg button[aria-pressed='true'] { color: var(--kgs-text); background: var(--kgs-pressed); }
 .kgs-replay { display: flex; align-items: center; gap: 10px; padding: 0 2px; }

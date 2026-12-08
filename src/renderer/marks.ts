@@ -1,5 +1,6 @@
 import { AdditiveBlending, NormalBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
+import { uploadFirst } from './upload.js'
 import type { Fog } from './fog.js'
 import type { Ink } from './ink.js'
 
@@ -114,9 +115,9 @@ export class Marks {
 
   end() {
     this.mesh.count = this.n
-    this.center.needsUpdate = true
-    this.color.needsUpdate = true
-    this.mark.needsUpdate = true
+    uploadFirst(this.center, this.n)
+    uploadFirst(this.color, this.n)
+    uploadFirst(this.mark, this.n)
   }
 
   dispose() {

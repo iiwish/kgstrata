@@ -33,7 +33,9 @@ export interface RendererBase {
  */
 function createGL(locale: Locale | undefined): WebGLRenderer {
   try {
-    return new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    // 不开画布的多重采样：场景先画进后处理的离屏缓冲（没有采样），最后只往画布上贴一张全屏的图和标签的贴图方块，
+    // 两样都没有要抗锯齿的几何边。线和节点的边在片元里自己做了柔边
+    return new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
   } catch (cause) {
     const err = new StrataError('webgl-unavailable', message(locale, 'error.webgl-unavailable'))
     ;(err as { cause?: unknown }).cause = cause
@@ -66,6 +68,17 @@ export function insetView(w: number, h: number, inset: { top: number; right: num
     fitAspect: (w - l - r) / (h - t - b),
     fitHeight: (h - t - b) / fullH,
   }
+}
+
+/** 指针离节点中心这么近（CSS 像素）就算指着它；节点画得比这大时按它的半径 */
+export const PICK_PX = 14
+
+/**
+ * 指针离节点边缘还有多远（CSS 像素）：在圆里是 0，够不着是 null。
+ * d：指针到节点中心的距离；r：节点画出来的半径，都是屏幕上的像素
+ */
+export function pickGap(d: number, r: number): number | null {
+  return d < Math.max(PICK_PX, r) ? Math.max(0, d - r) : null
 }
 
 export class StrataRenderer {
@@ -108,6 +121,8 @@ export class StrataRenderer {
   private backdrop: CanvasTexture
   /** dispose 过了：之后的调用什么都不做 */
   private disposed = false
+  /** 换了主题，盘面还没按新主题建 */
+  private platesStale = false
   width = 1
   height = 1
   private pixel = 1
@@ -177,7 +192,8 @@ export class StrataRenderer {
     this.backdrop = makeBackdrop(theme)
     this.scene.background = this.backdrop
     this.plates.setTheme(theme)
-    if (this.base) this.plates.build(this.base.plates, this.pixel)
+    // 盘面等用到时再建：引擎换主题后通常紧跟着 setBase（色板变了，模型要重建），这里先建一遍就白建了
+    this.platesStale = true
     this.overlay.remove(this.labels.mesh)
     const cap = this.labels.capacityOf
     this.labels.dispose()
@@ -205,6 +221,7 @@ export class StrataRenderer {
     }
     this.nodes.build(base.nodes)
     this.plates.build(base.plates, this.pixel)
+    this.platesStale = false
     this.world = new Float32Array(base.nodes.length * 3)
     this.items = []
     this.itemLooks = []
@@ -313,6 +330,11 @@ export class StrataRenderer {
     const base = this.base
     if (!base || this.disposed || this.gl.getContext().isContextLost()) return
     this.resize()
+    if (this.platesStale) {
+      // 换了主题、之后没有新的 setBase（比如正由某个模式画着）：按新主题把盘面建回来
+      this.plates.build(base.plates, this.pixel)
+      this.platesStale = false
+    }
     // 层高缓动
     for (let i = 0; i < this.heights.length; i++) {
       this.heights[i] += ((this.heightGoal[i] ?? 0) - this.heights[i]) * Math.min(1, dt * 4)
@@ -399,23 +421,36 @@ export class StrataRenderer {
     this.gl.autoClear = true
   }
 
-  /** 屏幕坐标（CSS 像素）下最近的节点 */
+  /**
+   * 屏幕坐标（CSS 像素）下指着的节点：落在节点画出来的圆里就是它（叠着的取靠前的那个），
+   * 都没落进去就取边缘最近的，离中心不超过 PICK_PX
+   */
   pick(sx: number, sy: number, looks: Looks): number {
     const base = this.base
     if (!base || this.disposed) return -1
+    const cam = this.rig.camera
     const v = new Vector3()
+    // 世界半径 → 屏幕像素：和节点着色器里算光点大小是同一个式子
+    const toPx = cam.projectionMatrix.elements[5] * this.height * 0.5
     let best = -1
-    let bestD = Infinity
+    let bestGap = Infinity
+    let bestDepth = Infinity
     for (let i = 0; i < base.nodes.length; i++) {
       const l = looks.nodes[i]
       if (!l || !l.visible || l.alpha < 0.12) continue
-      v.set(this.world[i * 3], this.world[i * 3 + 1], this.world[i * 3 + 2]).project(this.rig.camera)
+      v.set(this.world[i * 3], this.world[i * 3 + 1], this.world[i * 3 + 2]).applyMatrix4(cam.matrixWorldInverse)
+      const depth = -v.z
+      if (depth <= 0) continue
+      const r = (drawnRadius(base.nodes[i]) * Math.max(l.scale, 0) * shrink(this.scales[l.layer] ?? 1) * toPx) / depth
+      v.applyMatrix4(cam.projectionMatrix)
       if (v.z > 1) continue
       const x = (v.x * 0.5 + 0.5) * this.width
       const y = (1 - (v.y * 0.5 + 0.5)) * this.height
-      const d = Math.hypot(x - sx, y - sy)
-      if (d < 14 && d < bestD) {
-        bestD = d
+      const gap = pickGap(Math.hypot(x - sx, y - sy), r)
+      if (gap === null) continue
+      if (gap < bestGap || (gap === bestGap && depth < bestDepth)) {
+        bestGap = gap
+        bestDepth = depth
         best = i
       }
     }
