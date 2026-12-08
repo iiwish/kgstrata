@@ -1,0 +1,65 @@
+name: Bundlers
+
+# 两项慢检查：用六种打包器各建一个最小项目（check:bundlers），以及类型声明在几个 TypeScript × @types/three
+# 版本下的兼容矩阵（check:types-compat）。不放进每次 push 的 CI（ci.yml），因为：
+# - 都要现装一批第三方包，要几分钟，结果还取决于 npm 源和别人的发布：和改动无关的红灯会挡住合并；
+# - 大部分改动碰不到打包和类型声明，这两处 ci.yml 里的 check:pack 已经查了一层。
+# 所以三种时候跑：
+# - 每周一次：打包器、TypeScript、@types/three 出了新版本，仓库里没有提交也能发现；
+# - 改到打包产物或这两项检查本身的 PR：这类改动最容易弄坏它们，合并前就该看到。src/ 不在列：改得太勤，
+#   改到看变化怎么加载 kgdiff、导出的类型时，在 Actions 页面对着分支手动跑一次；
+# - 手动。
+# 只查构建，不带 --serve：浏览器里跑那一遍还是发版前手动做（见 CONTRIBUTING.md）。
+on:
+  schedule:
+    # 每周一 03:17 UTC。避开整点：整点排队的定时任务多，常被推迟
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .npmrc
+      - vite.config.ts
+      - tsconfig*.json
+      - 'scripts/**'
+      - .github/workflows/bundlers.yml
+
+permissions:
+  contents: read
+
+# 同一个 PR 连续推送时，只留最新的一次
+concurrency:
+  group: bundlers-${{ github.ref }}
+  cancel-in-progress: true
+
+# 两项分开跑：一项没过不耽误另一项出结果
+jobs:
+  bundlers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm check:bundlers
+
+  types-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm check:types-compat

@@ -242,7 +242,7 @@ Node names come from `strata.data`. `auditItems(audit, label?, t?)` returns the 
 
 Colours are CSS custom properties on `:root`. Override them on `:root` or on any ancestor.
 
-The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it. `themeVars(theme)` returns the same map (`--kgs-bg` and `--kgs-overlay` from `background`; `--kgs-text`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track` from `label.primary`; `--kgs-text-2` from `label.secondary`; `--kgs-text-3` from `plate.caption`; `--kgs-accent*` from `accent`; with the light theme, `--kgs-mark` from `accent` too), `themeRule(selector, vars)` the CSS, for a container of your own.
+The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it. `themeVars(theme)` returns the same map (`--kgs-bg` and `--kgs-overlay` from `background`; `--kgs-text`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track` from `label.primary`; `--kgs-text-2` from `label.secondary`; `--kgs-text-3` from `plate.caption`; `--kgs-accent*` from `accent`; with the light theme, `--kgs-mark` from `accent` too, and a lighter `--kgs-shadow`), `themeRule(selector, vars)` the CSS, for a container of your own.
 
 
 | Variable | Default | Used for |
@@ -262,6 +262,8 @@ The theme feeds them too: `<StrataCanvas>` writes the variables that follow from
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | Layer badge background |
 | `--kgs-badge-text` | `#ffcf8a` | Layer badge text |
 | `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | Layer marker bar (the light theme sets it to `accent`) |
+| `--kgs-radius` | `12px` | Corner radius of `.kgs-panel` |
+| `--kgs-shadow` | `0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset` | Shadow of `.kgs-panel` (the light theme sets a lighter one) |
 
 Transitions are switched off under `prefers-reduced-motion: reduce`.
 
@@ -270,6 +272,7 @@ Transitions are switched off under `prefers-reduced-motion: reduce`.
 - Importing `kgstrata/react` on the server is safe: no browser globals are touched at import time. three.js is imported, but not started.
 - On the server `<StrataCanvas>` renders the empty host div and its children; the engine is only created in an effect, so it never runs on the server. Panels render with empty state (`useStrataState` returns the empty values listed above).
 - On the client the canvas appears after hydration. Panels fill in once the instance exists.
+- The four React entries (`kgstrata/react`, `/react/path`, `/react/diff`, `/react/audit`) start with `'use client'`, so in the Next.js App Router a Server Component can import and render `<StrataCanvas>` and the panels directly; no wrapper file of your own is needed. Everything these entries export is then a client reference: call the hooks and the helpers (`themeVars`, `themeRule`, `nodeInfoFrom`, `auditItems`…) from Client Components.
 - With Next.js or similar, render the component on the client only if you want to avoid importing three.js on the server (for example with a dynamic import that disables SSR).
 
 `<StrataCanvas>` uses `useLayoutEffect` only in the browser (`useEffect` on the server), so React 18 prints no "useLayoutEffect does nothing on the server" warning (checked with React 18.3.1 and in the tests with `renderToString`).

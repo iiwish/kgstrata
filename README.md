@@ -20,7 +20,9 @@ Each layer is a graph with its own relations, and the layers are linked by a man
 - **Version comparison** (plugin). Semantic diff of two versions with [kgdiff](https://github.com/iiwish/kgdiff): added, removed, renamed, merged, re-mapped. Replayable.
 - **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel.
 - **React components.** `<StrataCanvas>`, hooks and panels (layer list, hero slider, path list, diff panel, audit panel).
-- **Per-instance language and theme.** English and Simplified Chinese; every theme colour can be overridden.
+- **Per-instance language and theme.** English and Simplified Chinese; every theme colour can be overridden. A dark theme and a light one (ink on paper).
+- **Names in several languages.** Node, layer, group and relation names can be given per language and follow `setLocale` without a new layout.
+- **Large graphs.** Opt in to lay out in a Web Worker: `setData` returns at once and the picture is swapped when the layout is done.
 - **Headless entry.** Validation, layout and bridge computation without three.js, for Node or Workers.
 - **View state by id.** `strata.view` / `setView()` round-trip through JSON, URLs included.
 

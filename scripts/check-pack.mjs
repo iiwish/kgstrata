@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // 构建后检查库的产物（先跑 pnpm build）：
-// - 八个入口的 js 和 d.ts 都在（核心五个，React 三个），React 面板的样式表在
+// - 十个入口的 js 和 d.ts 都在（核心六个，React 四个），React 面板的样式表在
 // - 核心、路径回放、不带渲染的入口、底层入口、React 入口和 React 的路径面板（连同它们引入的共用块）里没有 @kgdiff/；不带渲染的入口里没有 three
-// - 核心的五个入口里没有 react；React 的入口引着 react（作为外部包），没把它打进来
+// - 核心的六个入口里没有 react；React 的入口引着 react（作为外部包），没把它打进来
+// - React 的四个入口第一行是 'use client'（Next.js App Router 里能从服务端组件直接引），别的文件都没有
 // - 核心入口的 js 不转出底层入口的运行时（buildModel、Styler……）
 // - three 没被打进来；没有 .wasm
 // - 布局的 Web Worker（dist/layout/worker.js）自成一体，引用它的地方写成打包器都认的 new Worker(new URL(…, import.meta.url))
@@ -104,7 +105,7 @@ for (const ext of ['.js', '.d.ts']) {
     if (/internals/.test(code)) fail('dist/index.d.ts 引了 internals')
   }
 }
-// 核心的四个入口不带 react（js 和 d.ts 都看）
+// 核心的入口不带 react（js 和 d.ts 都看）
 const isReact = (s) => /^(react|react-dom)(\/|$)/.test(s)
 for (const e of CORE_ENTRIES) {
   for (const ext of ['.js', '.d.ts']) {
@@ -119,6 +120,14 @@ for (const e of CORE_ENTRIES) {
 for (const e of REACT_ENTRIES) {
   const f = join(DIST, `${e}.js`)
   if (existsSync(f) && !closure(f, '.js').some((x) => specifiersOf(read(x)).some(isReact))) fail(`dist/${e}.js 没有引入 react：是不是被打进来了？`)
+}
+// 'use client' 只在 React 的四个入口上，而且在第一行（指令要排在所有 import 前面才算数）
+{
+  const DIRECTIVE = /^\s*(['"])use client\1;?/
+  const marked = walk(DIST).filter((f) => f.endsWith('.js') && DIRECTIVE.test(read(f))).map((f) => relative(DIST, f).split('\\').join('/'))
+  const want = REACT_ENTRIES.map((e) => `${e}.js`)
+  for (const f of want) if (!marked.includes(f)) fail(`dist/${f} 的第一行不是 'use client'`)
+  for (const f of marked) if (!want.includes(f)) fail(`dist/${f} 带了 'use client'：只有 React 的入口该带`)
 }
 // 看变化的入口确实还引着 kgdiff（作为外部包，不是打进来的）
 // （看闭包：react/diff 也用到看变化的代码时，它会落进共用块，入口文件只是转出）
