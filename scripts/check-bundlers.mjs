@@ -9,6 +9,7 @@
 //    data-result 上（"ok …" 或 "err …"），汇总页列成表。wasm 找不到、路径不对这类问题只有在浏览器里才看得出来。
 //
 // Next.js 用静态导出（output: 'export'）：构建时会做一遍服务端预渲染，导出的页面和别的放在同一个服务器下。
+// 它另有一个 /server 页：服务端组件直接引 kgstrata/react（靠入口上的 'use client'），只查构建，不在汇总页上。
 // 不测的：Vite 的开发服务器（Vite 6 要 optimizeDeps.exclude，见 docs/getting-started.md）、Next.js 的 next start。
 //
 // 参数：--only vite8,webpack5  --keep（留下临时目录）  --serve [端口，缺省 5237]  --dir <目录>（用这个目录，不建临时的）
@@ -211,6 +212,21 @@ cpSync('public/index.html', 'dist/index.html')
       'app/page.js': `import { Viewer } from './viewer.js'
 export default function Page() {
   return <main style={{ height: '100vh' }}><Viewer /></main>
+}
+`,
+      // 服务端组件（不写 'use client'）直接引并渲染 kgstrata/react：React 入口没标 'use client' 的话，这一页构建时就报错。
+      // 只能传可序列化的 props，插件和回调要放在客户端组件里（上面的首页）
+      'app/server/page.js': `import { StrataCanvas, LayerList } from 'kgstrata/react'
+import { after } from '../../src/data.js'
+
+export default function Page() {
+  return (
+    <main style={{ height: '100vh' }}>
+      <StrataCanvas data={after} options={{ hero: 'onto' }}>
+        <LayerList />
+      </StrataCanvas>
+    </main>
+  )
 }
 `,
       // React 入口：StrataCanvas 在服务端渲染一个空容器，到浏览器里再建实例
