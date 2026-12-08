@@ -37,7 +37,7 @@ import type { StrataDiff } from '../src/diff'
 import type { StrataData } from '../src/types'
 
 // kgstrata/react 里不需要 WebGL 的部分：面板的结构、中英文、aria；hook 背后的纯函数；创建失败时的 fallback。
-// <StrataCanvas> 真正创建引擎、换数据、销毁要 WebGL 和 DOM，这里没测（在效果页里手动过）。
+// <StrataCanvas> 真正挂到 DOM 上（创建、销毁、严格模式、选项同步、面板点击）在 react-mount.test.tsx，用假的 Strata。
 
 const LAYERS: LayerInfo[] = [
   { id: 'onto', name: '本体', visible: true, count: 9 },

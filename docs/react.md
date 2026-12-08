@@ -46,7 +46,7 @@ The container comes with default rules, `position: relative; width: 100%; height
 | Prop | Type | Meaning |
 |---|---|---|
 | `data` | `StrataData \| null \| undefined` | Passed to `setData` when the reference changes. Build it once or `useMemo` it; a new object on every render means a new layout on every render. |
-| `options` | `StrataOptions` | Read once, at creation. To change it, change the component's `key`. |
+| `options` | `StrataOptions` | Read at creation. `locale`, `messages`, `theme`, `labels` and `colorBy` then follow the prop (see [Changing options](#changing-options)); the others are read once: change the component's `key` to recreate with them. |
 | `plugins` | `readonly StrataPlugin[]` | Installed in order after creation, before the first `setData`. Read once. |
 | `onReady` | `(strata, apis) => void \| (() => void)` | Called after creation. `apis` are the plugin APIs, in the order of `plugins`. May return a cleanup function, called before disposal. |
 | `onIssues` | `(issues: DataIssue[]) => void` | Called after every `setData`, also with `[]`. |
@@ -70,6 +70,21 @@ The container comes with default rules, `position: relative; width: 100%; height
 Event callbacks and `onIssues` are read fresh each time, so passing new functions does not resubscribe. There is no prop for `tick`; use `useStrataEvent(strata, 'tick', cb)`.
 
 In React strict mode, development mounts twice: the component creates, disposes and creates again. `onReady` runs twice too, which is why it can return a cleanup.
+
+### Changing options
+
+A few options have a setter on the instance. When one of them changes in the `options` prop, `<StrataCanvas>` calls that setter on the same instance; nothing is recreated, and layout, selection and camera stay.
+
+| Option | Applied with | When removed |
+|---|---|---|
+| `locale`, `messages` | `setLocale(locale, messages)` (`messages` only when it changed; otherwise the overrides are kept) | `'en'`; no overrides |
+| `theme` | `setTheme(theme)` | `setTheme({})` (`DARK`) |
+| `labels` | `setLabels(labels)` | `setLabels({})` |
+| `colorBy` | `setColorBy(colorBy)` | `setColorBy({})` |
+
+Values are compared by content, not by reference, so `options={{ theme: { scheme: 'light' } }}` written inline does not call `setTheme` on every render. The first mount does not call them (creation already used the options), and neither do the two mounts of strict mode. A setter runs only when the prop changes: if a panel or `setView` changed the same thing meanwhile (`setLocale` from a language menu, `colorBy` restored from a view), the prop does not undo it until its own value changes again.
+
+Every other option is read once, at creation: `hero`, `heroMix`, `follow`, `hidden`, `expanded` are the starting view, which the panels and the user change afterwards (use `setHero`, `setFollow`, `setLayerVisible`, `setExpanded` or `setView`); `anchor`, `layout`, `layoutWorker`, `childLimit`, `nodeStyles` and `secondaryScale` shape the layout and have no setter. To recreate with new values for them, change the component's `key`. `plugins` and `create` are also read once.
 
 ### Plugins with typed APIs
 

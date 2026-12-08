@@ -46,7 +46,7 @@ export function Graph({ data }: { data: StrataData }) {
 | Prop | 类型 | 含义 |
 |---|---|---|
 | `data` | `StrataData \| null \| undefined` | 引用变了才交给 `setData`。只建一次或者用 `useMemo`；每次渲染都新造一个对象，就每次渲染都重新布局。 |
-| `options` | `StrataOptions` | 只在创建时读一次。要换就换组件的 `key`。 |
+| `options` | `StrataOptions` | 创建时读。之后 `locale`、`messages`、`theme`、`labels`、`colorBy` 跟着属性走（见[改选项](#改选项)）；其他的只读一次，要换就换组件的 `key` 重建。 |
 | `plugins` | `readonly StrataPlugin[]` | 创建后、第一次 `setData` 之前按顺序装上。也只读一次。 |
 | `onReady` | `(strata, apis) => void \| (() => void)` | 创建好以后调。`apis` 是各插件的接口，顺序和 `plugins` 一样。可以返回一个清理函数，销毁前调。 |
 | `onIssues` | `(issues: DataIssue[]) => void` | 每次 `setData` 之后调，没有问题也调（给空数组）。 |
@@ -70,6 +70,21 @@ export function Graph({ data }: { data: StrataData }) {
 事件回调和 `onIssues` 每次都现取，换了新函数不会重新订阅。`tick` 没有对应的 prop，用 `useStrataEvent(strata, 'tick', cb)`。
 
 React 严格模式下，开发时会挂载两次：组件创建、销毁、再创建。`onReady` 也会调两次，所以它可以返回清理函数。
+
+### 改选项
+
+有几项选项在实例上有 setter。`options` 属性里这几项变了，`<StrataCanvas>` 就在同一个实例上调对应的 setter，不重建，布局、选中、镜头都不动。
+
+| 选项 | 怎么生效 | 去掉以后 |
+|---|---|---|
+| `locale`、`messages` | `setLocale(locale, messages)`（`messages` 变了才给，没变就保留原来的覆盖） | `'en'`，没有覆盖 |
+| `theme` | `setTheme(theme)` | `setTheme({})`（`DARK`） |
+| `labels` | `setLabels(labels)` | `setLabels({})` |
+| `colorBy` | `setColorBy(colorBy)` | `setColorBy({})` |
+
+按内容比，不按引用：内联写 `options={{ theme: { scheme: 'light' } }}` 不会每次渲染都调 `setTheme`。首次挂载不调（创建时已经用了这些选项），严格模式的两次挂载也不调。只有属性变了才调：如果面板或 `setView` 中间改过同一样东西（语言菜单调了 `setLocale`、恢复视图带回了 `colorBy`），属性不会把它改回去，直到属性自己的值再变。
+
+其他选项只在创建时读一次：`hero`、`heroMix`、`follow`、`hidden`、`expanded` 是起始的视图，之后由面板和使用者改（用 `setHero`、`setFollow`、`setLayerVisible`、`setExpanded` 或 `setView`）；`anchor`、`layout`、`layoutWorker`、`childLimit`、`nodeStyles`、`secondaryScale` 决定布局，没有 setter。要按新值重建，换组件的 `key`。`plugins`、`create` 也只读一次。
 
 ### 带类型的插件接口
 

@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **The render loop pauses while the canvas is outside the viewport** (scrolled away, or its container is `display: none`), watched with an `IntersectionObserver`, and resumes when it comes back. Before, a page with a graph further down kept computing styles, post-processing and uploading buffers every frame. No `tick` events are emitted while paused. Methods called meanwhile (`setData`, `setView`, `shot`, …) still take effect and the first frame after resuming draws the current state; its time step is the default one, so animations continue rather than jump. Without `IntersectionObserver` (tests, old browsers) the loop always runs. Works with WebGL context loss: a context restored while the canvas is off screen resumes once it is back. See docs/api.md (`new Strata(host, options?)`).
+- **`<StrataCanvas>` follows `options.locale`, `messages`, `theme`, `labels` and `colorBy`.** Before, `options` was read once at creation and a new value was silently ignored unless the `key` changed. Now a change of one of these calls `setLocale`, `setTheme`, `setLabels` or `setColorBy` on the same instance (a removed one goes back to its default). Values are compared by content, so inline object literals do not re-apply on every render; the first mount and strict mode's second mount call nothing. The other options are still read once (change the `key` to recreate). See docs/react.md ("Changing options").
 
 ## [0.4.1] - 2026-12-08
 
