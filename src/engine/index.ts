@@ -54,6 +54,8 @@ export class Strata {
   private waiters: (() => void)[] = []
   // 面板挡住的四边（setInset）
   private _inset: Required<Inset> = { top: 0, right: 0, bottom: 0, left: 0 }
+  // 调用方要不要闲置旋转（StrataOptions.idleRotate / setIdleRotate）；减少动态时一律不转
+  private _idleRotate: boolean
   /** `prefers-reduced-motion: reduce` at creation: no idle rotation, path replay jumps to the end. */
   readonly reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -107,7 +109,8 @@ export class Strata {
         else if (info.folds > 0) this.expand(info.id, true)
       },
     })
-    this.renderer.rig.idleRotate = !this.reducedMotion
+    this._idleRotate = options.idleRotate ?? true
+    this.renderer.rig.idleRotate = this._idleRotate && !this.reducedMotion
     this.renderer.rig.controls.addEventListener('start', () => {
       c.autoFrame = false
       c.pluginFramed = false
@@ -513,6 +516,25 @@ export class Strata {
       emit(this.core, 'hero', this.hero)
     }
     return this.hero
+  }
+
+  /**
+   * Whether the camera circles the scene when idle in the overview: `StrataOptions.idleRotate` or the
+   * last `setIdleRotate`, and always `false` when `reducedMotion` is on.
+   */
+  get idleRotate(): boolean {
+    return this._idleRotate && !this.reducedMotion
+  }
+
+  /**
+   * Turns the idle rotation on or off; takes effect on the next frame (turning it off stops a rotation
+   * in progress where it is). Has no effect while `reducedMotion` is on. Not part of `StrataView`: like
+   * the theme, it is a presentation setting, not what is on screen.
+   */
+  setIdleRotate(on: boolean) {
+    if (this.core.disposed) return
+    this._idleRotate = !!on
+    this.renderer.rig.idleRotate = this.idleRotate
   }
 
   /**

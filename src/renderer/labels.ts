@@ -13,6 +13,7 @@ import {
   type Camera,
 } from 'three'
 import { rgb } from '../color.js'
+import { uploadFirst } from './upload.js'
 import type { Theme } from '../theme.js'
 import type { LabelLook } from '../types.js'
 
@@ -394,12 +395,15 @@ export class Labels {
     // 3. 只给要显示（含正在淡出）的标签画图集；满了就清空，只重画这一帧要的
     const k = Math.min(1, dt * 9)
     const ent: (Entry | null)[] = this.ent
+    for (let i = 0; i < n; i++) {
+      const target = accepted[i] ? items[i].look.alpha * items[i].alpha : 0
+      this.shown[i] += (target - this.shown[i]) * k
+    }
     for (let pass = 0; pass < 2; pass++) {
       let full = false
+      // 先全清：图集满了中途停下时，后面的槽位不能留着上一帧的条目（它指的那块图集已经清空重画了）
+      ent.fill(null, 0, n)
       for (let i = 0; i < n; i++) {
-        ent[i] = null
-        const target = accepted[i] ? items[i].look.alpha * items[i].alpha : 0
-        if (pass === 0) this.shown[i] += (target - this.shown[i]) * k
         if (this.shown[i] < 0.01 || !onScreen[i]) continue
         const e = this.entry(items[i].look, items[i].tail ?? '', items[i].parent < 0, maxWidth)
         if (!e) {
@@ -427,7 +431,7 @@ export class Labels {
       m++
     }
     this.mesh.count = m
-    for (const a of [this.anchor, this.rect, this.uv, this.color, this.alphaAttr]) a.needsUpdate = true
+    for (const a of [this.anchor, this.rect, this.uv, this.color, this.alphaAttr]) uploadFirst(a, m)
   }
 
   /** 槽位重新分配时（换了数据）清掉淡入淡出状态 */

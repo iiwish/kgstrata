@@ -317,6 +317,8 @@ function allVars(t: Theme): Record<string, string> {
     '--kgs-track': alpha(ink, 0.14),
     // 层列表里每层前面的色条：夜景是一道冰蓝的光，纸上是一道墨
     '--kgs-mark': t.scheme === 'light' ? t.accent : 'linear-gradient(90deg, #9fb4ff, #9fe6ff)',
+    // 面板的投影：纸上用一层淡影，夜景那样重的黑影和顶边的高光在浅底上是脏的
+    '--kgs-shadow': t.scheme === 'light' ? '0 6px 24px rgba(0, 0, 0, 0.1)' : '0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset',
   }
 }
 

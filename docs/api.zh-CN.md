@@ -18,7 +18,9 @@ constructor(host: HTMLElement, options?: StrataOptions)
 
 拿不到 WebGL 上下文时抛 `StrataError`，`code: 'webgl-unavailable'`。这时页面上什么都没挂，原来的错误在 `cause` 上。
 
-`options` 只读一次。`locale`、`messages`、`theme`、`labels`、`colorBy` 有 setter（`setLocale`、`setTheme`、`setLabels`、`setColorBy`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`layoutWorker`、`secondaryScale`）要改，就销毁实例重建一个。
+画布不在视口里时（滚出去了，或者容器 `display: none`）循环停下，回到视口再接上，用 `IntersectionObserver` 看；停着时不发 `tick`。停着时调的方法（`setData`、`setView`、`shot`、`select` 等）照样生效，接上后的第一帧画的就是最新的状态；动画（镜头飞行、淡入淡出、路径回放）从停下的地方接着走，不会一下跳过去。没有 `IntersectionObserver` 的环境（测试、旧浏览器）一直跑。标签页切到后台时浏览器本来就会停。
+
+`options` 只读一次。`locale`、`messages`、`theme`、`labels`、`colorBy`、`idleRotate` 有 setter（`setLocale`、`setTheme`、`setLabels`、`setColorBy`、`setIdleRotate`）。没有 setter 的选项（`nodeStyles`、`anchor`、`layout`、`layoutWorker`、`secondaryScale`）要改，就销毁实例重建一个。
 
 ## `StrataOptions`
 
@@ -27,6 +29,7 @@ constructor(host: HTMLElement, options?: StrataOptions)
 | `hero` | `string` | 基准层 | 哪一层当主角（层的 id）：原大、原亮；其余缩小、变暗。给了 `heroMix` 就不看它。不写就是基准层（`anchor`，它也没写就是映射最多的那层）。 |
 | `heroMix` | `Record<string, number>` | — | 每层当主角的分量 0..1（层的 id → 分量）。1 原大，0 是配角，没写到的层按 0 算。分量最大的那层是主角。 |
 | `follow` | `boolean` | `false` | 主角跟着你在问的东西走：选中哪层的节点，哪层当主角；插件也可以让它跟（路径走到哪层、选中哪处变化）。创建后用 `setFollow` 换。 |
+| `idleRotate` | `boolean` | `true` | 总览时用户 6 秒没操作，镜头绕着场景慢慢转。开着“减少动态效果”（`reducedMotion`）时一律不转。创建后用 `setIdleRotate` 换。 |
 | `secondaryScale` | `number` | `0.56` | 紧挨主角的那层相对主角的大小，夹在 0.2..1。更远的层每远一层再乘 0.72，不小于 0.24。 |
 | `anchor` | `string` | 映射最多的那层 | 布局的基准层（层的 id）：它自己按力导摆，别的层向它对齐。和 [headless.zh-CN.md](headless.zh-CN.md) 里的 `LayoutOptions.anchor`、`StrataLayout.anchor` 是同一个东西。 |
 | `layout` | `LayoutProvider` | — | 注入算好的布局，见[注入布局](#注入布局)。 |
@@ -109,6 +112,7 @@ strata.colorBy                                        // { onto: 'domain', table
 | `labels` | `LabelOptions`（getter） | 名字的规则（`options.labels`，或者最后一次 `setLabels` 的）。给的是拷贝。 |
 | `colorBy` | `Record<string, string>`（getter） | 每层按哪个维度着色（层的 id → 维度的 id），有维度的层都列出来；`setData` 之前是空的。每次给一个新对象。 |
 | `reducedMotion` | `boolean`（只读） | 创建时系统是否开着“减少动态效果”。开着时不自转，路径回放直接显示全程。 |
+| `idleRotate` | `boolean`（getter） | 闲着时镜头转不转（`idleRotate` 选项或 `setIdleRotate`）；开着 `reducedMotion` 时总是 `false`。 |
 | `data` | `StrataData \| null`（getter） | 现在画着的那份数据，交给 `setData` 时的原样。后台布局还在算时仍是上一份。 |
 | `layoutInfo` | `LayoutInfo \| null`（getter） | 最近一次 `setData` 的布局到哪一步了（`layout` 事件带的就是它）；还没给过数据是 `null`。见[大图：在 Web Worker 里布局](#大图在-web-worker-里布局)。 |
 | `mode` | `string \| null`（getter） | 正在接管画面的模式属于哪个插件（对比时是 `'diff'`），没有是 `null`。 |
@@ -159,6 +163,7 @@ interface HeroInfo {
 | `setHero(layer: string)` | `HeroInfo` | 让这一层当主角（分量 1，其余 0），它也成为主角的“家”。隐藏的、不存在的层不理；只有一层时不起作用。镜头重新取景。返回调用之后的主次：`id` 不是 `layer` 就是没换成。 |
 | `setHeroMix(mix: Record<string, number>)` | `HeroInfo` | 连续的版本：给每层一个分量 0..1（越界的夹回来），没写到的层**和隐藏的层**按 0。最后全是 0（比如分量只给了隐藏的层）就当没给，现在的主角保持 1。返回调用之后的主次，其中 `mix` 是实际生效的分量。 |
 | `setFollow(on: boolean)` | `HeroInfo` | 开关“主角跟着选中走”。发 `hero`；返回调用之后的主次。 |
+| `setIdleRotate(on: boolean)` | `void` | 开关闲置旋转，下一帧起生效（关掉时正在转的停在原处）。开着 `reducedMotion` 时不起作用。不进 `StrataView`：和主题一样是呈现上的设置，不是屏幕上有什么。 |
 | `setLayerVisible(layer: string, visible: boolean)` | `LayerInfo \| null` | 显示或隐藏一层。返回这一层调用之后的 `LayerInfo`，层不存在时是 `null`。最后一张可见的图藏不了：这时结果里 `visible` 还是 `true`。隐藏的层淡出；被它隔开的两层之间画虚线的**穿透线**；主角被隐藏时让给最近的可见层。发 `layers`（主角换了还发 `hero`）。 |
 | `focusLayer(layer: string \| null)` | `void` | 只有一层时：聚焦它（镜头框住它；`strata.focus` 和 `focus` 事件都是它的 id），`null` 放开。几层并存时“看哪一层”就是主角，所以它等于 `setHero(layer)`，`null` 回到主角的“家”：不聚焦，不发 `focus`（发的是 `hero`）。见 [design.zh-CN.md](design.zh-CN.md#点一层)。 |
 | `setSpread(s: number)` | `void` | 层距的倍数（缺省 1）。用 `spread` 读回来。 |
@@ -250,7 +255,7 @@ strata.setView({ hidden: ['onto'], selected: 'tbl:company' })
 |---|---|---|
 | `hover` | `HoverInfo \| null` | 指针进入、在节点上移动、离开（`null`）。展开/收起以后、模式接管时也会发 `null`。悬停只由指针触发，所以没有 `source`。 |
 | `select` | `SelectInfo` | 选中变了：单击（按下抬起之间没拖动，`source: 'pointer'`），或者 `select()`、`ctx.select()`、`setView({ selected })`（`source: 'api'`）。选中清掉时（点在空白处、再点一次选中的节点、`select(null)`）`node` 是 `null`。指针选中的，`pointer.hit` 分得清这两种点法：指针下的节点，点在空白处是 `null`。 |
-| `tick` | `number` | 每画一帧，带引擎的时钟（秒）。 |
+| `tick` | `number` | 每画一帧，带引擎的时钟（秒）。循环停着时（画布不在视口里、上下文丢了）不发。 |
 | `focus` | `string \| null` | 聚焦的层变了（只在一层时）：`focusLayer()`、`setView({ focus })`、俯视镜头（聚焦这一层；几层时叠看前先清掉聚焦）、聚焦着的时候模式接管（`null`）。带的总是新的 `strata.focus`。 |
 | `hero` | `HeroInfo` | 主角、分量或跟随开关变了；`setData`、`setView` 之后。 |
 | `layers` | `LayerInfo[]` | 显示/隐藏变了；`setData`、`setView` 之后；模式接管和交还时；层名按语言给时 `setLocale` 之后。 |

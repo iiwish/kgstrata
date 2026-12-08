@@ -78,6 +78,9 @@ export default defineConfig({
       external: (id) => EXTERNAL.test(id),
       output: {
         chunkFileNames: 'chunks/[name]-[hash].js',
+        // React 的四个入口标成客户端组件：Next.js App Router 里从服务端组件直接引 <StrataCanvas> 和面板就不报错
+        // （它们用了 hooks 和 context）。只标入口：入口引的共用块跟着算在客户端那一边
+        banner: (chunk) => (chunk.isEntry && chunk.name.startsWith('react/') ? "'use client';" : ''),
       },
     },
   },

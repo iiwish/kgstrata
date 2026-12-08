@@ -53,6 +53,11 @@ jobs:
           fi
       - run: pnpm typecheck
       - run: pnpm test
+      # 和 ci.yml 查得一样多：效果页和示例也要能建。examples/* 用 workspace:* 链到根目录的 dist/，所以排在 pnpm build 之后
+      - run: pnpm build
+      - run: pnpm check:pack
+      - run: pnpm build:demo
+      - run: pnpm build:examples
       # prepublishOnly 会再跑一遍 pnpm build 和 pnpm check:pack
       - run: pnpm publish --no-git-checks --provenance
         env:

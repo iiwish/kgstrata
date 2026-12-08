@@ -18,7 +18,9 @@ Creates the WebGL canvas inside `host` and starts the animation loop. Nothing is
 
 Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be created. In that case nothing has been attached to the page; the original error is on `cause`.
 
-`options` is read once. `locale`, `messages`, `theme`, `labels` and `colorBy` have setters (`setLocale`, `setTheme`, `setLabels`, `setColorBy`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `layoutWorker`, `secondaryScale`), dispose the instance and create a new one.
+The loop pauses while the canvas is outside the viewport (scrolled away, or its container is `display: none`), watched with an `IntersectionObserver`, and resumes when it comes back; no `tick` events are emitted meanwhile. Methods called while it is paused (`setData`, `setView`, `shot`, `select`, …) still take effect, and the first frame after it resumes draws the current state; animations (camera flights, fades, path replay) continue from where they were rather than jumping ahead. Where `IntersectionObserver` is missing (tests, old browsers) the loop always runs. The browser already pauses it in a hidden tab.
+
+`options` is read once. `locale`, `messages`, `theme`, `labels`, `colorBy` and `idleRotate` have setters (`setLocale`, `setTheme`, `setLabels`, `setColorBy`, `setIdleRotate`). To change an option that has no setter (`nodeStyles`, `anchor`, `layout`, `layoutWorker`, `secondaryScale`), dispose the instance and create a new one.
 
 ## `StrataOptions`
 
@@ -27,6 +29,7 @@ Throws `StrataError` with `code: 'webgl-unavailable'` if no WebGL context can be
 | `hero` | `string` | the anchor layer | Layer id that is the hero: full size, full brightness. The others shrink and dim. Ignored when `heroMix` is given. Without it the hero is the anchor layer (`anchor`, or the layer with the most mappings). |
 | `heroMix` | `Record<string, number>` | — | Per-layer hero weight 0..1 (layer id → weight). `1` is full size, `0` is a supporting layer; layers not listed count as 0. The layer with the largest weight is the hero. |
 | `follow` | `boolean` | `false` | The hero follows what you ask about: selecting a node makes its layer the hero; plugins can follow too (the path reaching a layer, a selected change). `setFollow` changes it later. |
+| `idleRotate` | `boolean` | `true` | In the overview the camera slowly circles the scene after 6 seconds without user input. Always off when `reducedMotion` is on. `setIdleRotate` changes it later. |
 | `secondaryScale` | `number` | `0.56` | Size of the layer next to the hero, relative to the hero. Clamped to 0.2..1. Layers further away get smaller (×0.72 per step, at least 0.24). |
 | `anchor` | `string` | layer with the most mappings | Layer id used as the layout anchor: it is laid out by force simulation, the others are aligned to it. Same as `LayoutOptions.anchor` and `StrataLayout.anchor` in [headless.md](headless.md). |
 | `layout` | `LayoutProvider` | — | Inject a precomputed layout. See [Injecting a layout](#injecting-a-layout). |
@@ -109,6 +112,7 @@ strata.colorBy                                        // { onto: 'domain', table
 | `labels` | `LabelOptions` (getter) | The label rules (`options.labels`, or the last `setLabels`). A copy. |
 | `colorBy` | `Record<string, string>` (getter) | The grouping each layer is coloured by (layer id → grouping id), for every layer that has one; empty before `setData`. A new object each time. |
 | `reducedMotion` | `boolean` (readonly) | `prefers-reduced-motion: reduce` at creation. The idle rotation is off and path replay jumps to the end. |
+| `idleRotate` | `boolean` (getter) | Whether the camera circles the scene when idle (`idleRotate` option or `setIdleRotate`); always `false` with `reducedMotion`. |
 | `data` | `StrataData \| null` (getter) | The data drawn now, as passed to `setData`. While a background layout runs it is still the previous data. |
 | `layoutInfo` | `LayoutInfo \| null` (getter) | Where the last `setData`'s layout stands (the `layout` event carries the same); `null` before any data. See [Large graphs](#large-graphs-layout-in-a-web-worker). |
 | `mode` | `string \| null` (getter) | Name of the plugin whose mode has taken over the frame (`'diff'` while comparing), or `null`. |
@@ -159,6 +163,7 @@ interface HeroInfo {
 | `setHero(layer: string)` | `HeroInfo` | Makes this layer the hero (weight 1, others 0) and its "home". Ignored for hidden or unknown layers, and with a single layer. Reframes the camera. Returns the hero state after the call: if `id` is not `layer`, nothing changed. |
 | `setHeroMix(mix: Record<string, number>)` | `HeroInfo` | Continuous version: sets each layer's weight 0..1 (values are clamped). Missing layers **and hidden layers** count as 0. If every weight ends up 0 (for example only hidden layers got weight), the call is treated as empty and the current hero keeps weight 1. Returns the hero state after the call; its `mix` is what actually applies. |
 | `setFollow(on: boolean)` | `HeroInfo` | Turns "the hero follows the selection" on or off. Emits `hero`; returns the hero state after the call. |
+| `setIdleRotate(on: boolean)` | `void` | Turns the idle rotation on or off from the next frame (off stops a rotation in progress where it is). No effect while `reducedMotion` is on. Not part of `StrataView`: like the theme, it is a presentation setting rather than what is on screen. |
 | `setLayerVisible(layer: string, visible: boolean)` | `LayerInfo \| null` | Shows or hides a layer. Returns that layer's `LayerInfo` after the call, or `null` for an unknown layer. The last visible layer cannot be hidden: then the result still has `visible: true`. Hidden layers fade out; layers they separated get dashed **bridge** lines; a hidden hero hands over to the nearest visible layer. Emits `layers` (and `hero` if the hero changed). |
 | `focusLayer(layer: string \| null)` | `void` | With one layer: focuses it (frames it; `strata.focus` and the `focus` event carry its id), `null` releases. With several layers "which layer am I looking at" is the hero, so it is the same as `setHero(layer)`, and `null` returns to the hero's home: nothing is focused, no `focus` event (a `hero` event instead). See [design.md](design.md#clicking-a-layer). |
 | `setSpread(s: number)` | `void` | Multiplier for the distance between layers (default 1). Read it back with `spread`. |
@@ -250,7 +255,7 @@ Subscribe with `strata.on(name, cb)`; the callback receives the value in the sec
 |---|---|---|
 | `hover` | `HoverInfo \| null` | The pointer enters a node, moves over it, or leaves (`null`). Also `null` after expand/collapse and when a mode takes over. Only the pointer causes hovers, so there is no `source`. |
 | `select` | `SelectInfo` | The selection changed: a click (pointer up without dragging; `source: 'pointer'`), or `select()`, `ctx.select()`, `setView({ selected })` (`source: 'api'`). `node` is `null` when the selection was cleared (empty space, clicking the selected node again, `select(null)`). For pointer selections `pointer.hit` tells the two clicks apart: the node under the pointer, `null` on empty space. |
-| `tick` | `number` | Every rendered frame, with the engine clock in seconds. |
+| `tick` | `number` | Every rendered frame, with the engine clock in seconds. None while the loop is paused (canvas outside the viewport, context lost). |
 | `focus` | `string \| null` | The focused layer changed (one layer only): `focusLayer()`, `setView({ focus })`, the top shot (focuses the layer, or clears focus before stacking), a mode taking over while a layer is focused (`null`). The payload is always the new `strata.focus`. |
 | `hero` | `HeroInfo` | The hero, its weights or the follow flag change; after `setData` and `setView`. |
 | `layers` | `LayerInfo[]` | Visibility changes; after `setData`, `setView`, and when a mode takes over or releases; after `setLocale` when layer names are given per language. |
