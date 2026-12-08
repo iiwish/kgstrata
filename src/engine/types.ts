@@ -50,6 +50,12 @@ export interface StrataOptions {
    * Change it later with `setFollow`.
    */
   follow?: boolean
+  /**
+   * In the overview, the camera slowly circles the scene after 6 seconds without user input. Default
+   * `true`. Always off when the user prefers reduced motion (`strata.reducedMotion`). Change it later
+   * with `setIdleRotate`.
+   */
+  idleRotate?: boolean
   /** Size of the layer next to the hero, relative to the hero. Default `0.56`, clamped to 0.2..1; layers further away get smaller. */
   secondaryScale?: number
   /**

@@ -69,6 +69,7 @@ vi.mock('../src/renderer/index.js', () => ({
     goalY = () => 0
     goalScale = () => 1
     pick = () => picked
+    frame = record('draw')
     setTheme = (t: unknown) => {
       this.theme = t
       calls.push({ name: 'setTheme', args: [t] })
@@ -1201,5 +1202,176 @@ describe('按另一个分组着色（colorBy）', () => {
     expect(s.group).toBe('status/live')
     s.highlightGroup('domain/live')
     expect(s.group).toBe('domain/live')
+  })
+})
+
+describe('画布看不见时循环停下', () => {
+  /** 排着的帧（rAF 的回调）、取消过的编号 */
+  let frames: ((t: number) => void)[] = []
+  let cancelled: number[] = []
+  /** 桩的 IntersectionObserver：记下观察的元素，测试里直接报相交与否 */
+  class FakeObserver {
+    static all: FakeObserver[] = []
+    targets: unknown[] = []
+    disconnected = false
+    constructor(private readonly cb: (entries: { isIntersecting: boolean }[]) => void) {
+      FakeObserver.all.push(this)
+    }
+    observe(el: unknown) {
+      this.targets.push(el)
+    }
+    disconnect() {
+      this.disconnected = true
+    }
+    report(isIntersecting: boolean) {
+      this.cb([{ isIntersecting }])
+    }
+  }
+  beforeEach(() => {
+    frames = []
+    cancelled = []
+    FakeObserver.all = []
+    vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => frames.push(cb))
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      cancelled.push(id)
+      if (id > 0 && id <= frames.length) frames[id - 1] = () => {}
+    })
+  })
+  /** 跑排着的最后一帧（之前排的作废） */
+  const run = (now: number) => {
+    const cb = frames[frames.length - 1]
+    const n = frames.length
+    cb?.(now)
+    return frames.length > n
+  }
+  const loopOf = (s: InstanceType<typeof Strata>) => (s as unknown as { loop: { paused: boolean } }).loop
+  const draws = () => calls.filter((c) => c.name === 'draw').length
+
+  it('没有 IntersectionObserver：一直跑', () => {
+    const s = new Strata(host)
+    s.setData(small(2))
+    expect(run(16)).toBe(true)
+    expect(run(32)).toBe(true)
+    expect(loopOf(s).paused).toBe(false)
+  })
+
+  it('滚出视口停下，停着时 API 照样生效，回来第一帧按缺省 dt 画最新的状态', () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    const s = new Strata(host)
+    const io = FakeObserver.all[0]
+    expect(io.targets).toEqual([canvasOf(s)])
+    s.setData(small(3))
+    run(16)
+    run(32)
+    const times: number[] = []
+    s.on('tick', (t) => times.push(t))
+
+    const stale = frames[frames.length - 1]
+    io.report(false)
+    expect(loopOf(s).paused).toBe(true)
+    expect(cancelled).toContain(frames.length)
+    // 已经排上的那一帧（取消不及时也一样）不再画、不再排
+    const pending = frames.length
+    const before = draws()
+    stale(48)
+    expect(frames.length).toBe(pending)
+    expect(draws()).toBe(before)
+
+    // 停着时调 API：状态照改
+    calls.length = 0
+    s.setLayerVisible('metric', false)
+    s.shot('layer', { layer: 'table' })
+    s.select('tbl:orders')
+    expect(calls.some((c) => c.name === 'fit')).toBe(true)
+    expect(s.view.hidden).toEqual(['metric'])
+    expect(s.view.selected).toBe('tbl:orders')
+    expect(draws()).toBe(0)
+
+    // 又报一次不相交：什么都不做
+    io.report(false)
+    expect(frames.length).toBe(pending)
+
+    // 回来了：排上一帧，dt 不把停着的十秒补上
+    io.report(true)
+    expect(loopOf(s).paused).toBe(false)
+    expect(frames.length).toBe(pending + 1)
+    const t0 = (s as unknown as { core: { time: number } }).core.time
+    expect(run(10_000)).toBe(true)
+    expect(draws()).toBe(1)
+    expect(times[0] - t0).toBeCloseTo(0.016, 5)
+    run(10_016)
+    expect(times[1] - times[0]).toBeCloseTo(0.016, 5)
+    // 又报一次相交：不会多排一条
+    const n = frames.length
+    io.report(true)
+    expect(frames.length).toBe(n)
+  })
+
+  it('和上下文丢失配合：看不见时还回来不起，回到视口再起；丢着时回到视口不起', () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    const s = new Strata(host)
+    const io = FakeObserver.all[0]
+    s.setData(small(2))
+    const el = canvasOf(s)
+    // 丢了 → 看不见 → 还回来：不排帧
+    el.fire('webglcontextlost')
+    io.report(false)
+    let n = frames.length
+    el.fire('webglcontextrestored')
+    expect(frames.length).toBe(n)
+    expect(loopOf(s).paused).toBe(true)
+    io.report(true)
+    expect(frames.length).toBe(n + 1)
+    expect(run(100)).toBe(true)
+    // 丢了 → 回到视口（先看不见再看得见）：不排帧，还回来才排
+    el.fire('webglcontextlost')
+    io.report(false)
+    io.report(true)
+    n = frames.length
+    expect(loopOf(s).paused).toBe(true)
+    el.fire('webglcontextrestored')
+    expect(frames.length).toBe(n + 1)
+    expect(loopOf(s).paused).toBe(false)
+  })
+
+  it('销毁时断开观察器，之后报相交也不排帧', () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    const s = new Strata(host)
+    const io = FakeObserver.all[0]
+    io.report(false)
+    s.dispose()
+    expect(io.disconnected).toBe(true)
+    const n = frames.length
+    io.report(true)
+    expect(frames.length).toBe(n)
+  })
+})
+
+describe('闲置旋转（idleRotate）', () => {
+  const rigOf = (s: InstanceType<typeof Strata>) => (s as unknown as { renderer: { rig: { idleRotate: boolean } } }).renderer.rig
+
+  it('缺省开着；选项和 setIdleRotate 关开；不进视图状态', () => {
+    const s = new Strata(host)
+    expect(s.idleRotate).toBe(true)
+    expect(rigOf(s).idleRotate).toBe(true)
+    s.setIdleRotate(false)
+    expect(s.idleRotate).toBe(false)
+    expect(rigOf(s).idleRotate).toBe(false)
+    s.setIdleRotate(true)
+    expect(rigOf(s).idleRotate).toBe(true)
+    const off = new Strata(host, { idleRotate: false })
+    expect(off.idleRotate).toBe(false)
+    expect(rigOf(off).idleRotate).toBe(false)
+    off.setData(small(2))
+    expect(Object.keys(off.view)).not.toContain('idleRotate')
+  })
+
+  it('减少动态效果时一律不转', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const s = new Strata(host, { idleRotate: true })
+    expect(s.reducedMotion).toBe(true)
+    expect(s.idleRotate).toBe(false)
+    s.setIdleRotate(true)
+    expect(rigOf(s).idleRotate).toBe(false)
   })
 })

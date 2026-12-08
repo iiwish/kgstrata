@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`StrataOptions.idleRotate`, `strata.setIdleRotate()`, `strata.idleRotate`**: turn off the slow camera rotation in the overview after 6 seconds without input (default `true`, as before). Before, only `prefers-reduced-motion` turned it off; it still does, whatever the option says. Not part of `StrataView`: like the theme, it is a presentation setting.
+
+### Changed
+
+- **The render loop pauses while the canvas is outside the viewport** (scrolled away, or its container is `display: none`), watched with an `IntersectionObserver`, and resumes when it comes back. Before, a page with a graph further down kept computing styles, post-processing and uploading buffers every frame. No `tick` events are emitted while paused. Methods called meanwhile (`setData`, `setView`, `shot`, …) still take effect and the first frame after resuming draws the current state; its time step is the default one, so animations continue rather than jump. Without `IntersectionObserver` (tests, old browsers) the loop always runs. Works with WebGL context loss: a context restored while the canvas is off screen resumes once it is back. See docs/api.md (`new Strata(host, options?)`).
+
 ## [0.4.1] - 2026-12-08
 
 ### Added
