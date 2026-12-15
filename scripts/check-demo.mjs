@@ -436,11 +436,17 @@ async function checkSubgraphLayout() {
   assert.equal(await button('固定 刘备').getAttribute('aria-pressed'), 'false')
   await touch('touchStart', [{ x, y }])
   await touch('touchMove', [{ x: x + 38, y: y - 25 }])
+  // 等拖动预览送显后再抬手，避免将移动、松手与下一次轻点合在同一帧。
+  await wait()
   await touch('touchEnd')
   assert.equal(await button('取消固定 刘备').getAttribute('aria-pressed'), 'true')
-  await session.detach()
-  await button('撤销').tap()
+  // 整段触控操作使用同一页的输入环境，避免中途断开 CDP 重置触摸模拟。
   await wait()
+  const undo = button('撤销')
+  await undo.evaluate(el => el.addEventListener('click', () => { window.undoClicked = true }, { once: true }))
+  await undo.tap()
+  await wait()
+  assert.ok(await page.evaluate(() => window.undoClicked), '拖动后轻点撤销没有触发 click')
   assert.equal(await button('固定 刘备').getAttribute('aria-pressed'), 'false')
   await page.mouse.move(x, y)
   await page.mouse.down()
@@ -500,6 +506,7 @@ async function checkSubgraphLayout() {
   assert.deepEqual(saved.placement.pinned, ['p:liubei'])
   assert.ok(saved.placement.positions[0][0] < 0 && saved.placement.positions[0][1] > 0)
   await button('关闭').tap()
+  await session.detach()
   // 在另一个没有收藏的浏览器上下文里等待 worker，恢复后重新分享应得到同一份数据。
   const other = await open(1280, 800, 'lang=zh&theme=light', 'reduce')
   await other.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
