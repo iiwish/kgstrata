@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { inkOf, pickText, type Strata, type StrataOptions } from 'kgstrata'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { inkOf, pickText, type Strata, type StrataOptions, type StrataView } from 'kgstrata'
 import { auditPlugin, type AuditApi } from 'kgstrata/audit'
 import { diffPlugin, type DiffApi, type StrataDiff } from 'kgstrata/diff'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
-import { FollowToggle, HeroMixSlider, LayerList, NodeTip, SpreadSlider, StrataCanvas, useStrataState, ViewButtons } from 'kgstrata/react'
+import { FollowToggle, HeroMixSlider, LayerList, NodeDetails, NodeLens, NodeSearch, NodeTip, SpreadSlider, StrataCanvas, usePathLibrary, useStrataState, ViewButtons } from 'kgstrata/react'
 import { AuditPanel } from 'kgstrata/react/audit'
 import { DiffPanel, changesByLayer } from 'kgstrata/react/diff'
 import { PathList } from 'kgstrata/react/path'
+import { SubgraphPanel } from './SubgraphPanel'
+import { readSubgraphLink, SUBGRAPH_PREFIX } from './subgraph-link'
 import * as shop from './data'
-import { stress, type DemoLang } from './data'
+import { stress, stressPaths, type DemoLang } from './data'
 import * as threekingdoms from './threekingdoms'
 import * as troy from './troy'
 
-type Mode = 'panorama' | 'path' | 'diff' | 'audit'
+type Mode = 'panorama' | 'path' | 'diff' | 'audit' | 'subgraph'
 /** 引擎和装上的两个插件：只画 3D 图的话只要 strata */
 type Engine = { strata: Strata; path: PathApi; diff: DiffApi; audit: AuditApi }
 
@@ -26,16 +28,16 @@ const LAYERS = Math.min(4, Math.max(2, Number(QUERY.get('layers')) || 3))
 // ?lang=en / ?lang=zh 选演示数据和界面的语言；不写就跟浏览器
 const LANG: DemoLang = (QUERY.get('lang') ?? navigator.language).toLowerCase().startsWith('zh') ? 'zh' : 'en'
 // 演示数据：中文界面默认三国，英文界面默认特洛伊战争（从上到下都是 事件 / 阵营 / 人物，家族收着成员）；
-// ?data=threekingdoms、?data=troy 指定其中一份，?data=shop 是网上商城（本体 / 物理表，上面叠指标、看板）。压力数据沿用网上商城那份的路径和分组
+// ?data=threekingdoms、?data=troy 指定其中一份，?data=shop 是网上商城（本体 / 物理表，上面叠指标、看板）。
 const DATA = QUERY.get('data')
 const SAGA = DATA === 'threekingdoms' ? threekingdoms : DATA === 'troy' ? troy : LANG === 'zh' ? threekingdoms : troy
 const SET = STRESS || DATA === 'shop' ? shop : SAGA
-const { DIFF_REPLACES, diffAfter, groups, layered, layeredPaths, panorama, paths } = SET
+const GRAPH = SET === shop ? 'shop' : SET === threekingdoms ? 'threekingdoms' : 'troy'
+const STORAGE_SCOPE = GRAPH + ':' + (STRESS ? 'stress-' + STRESS : LAYERS)
+const { DIFF_REPLACES, diffAfter, groups, layered, layeredPaths, paths } = SET
 const ZH = LANG === 'zh'
 document.documentElement.lang = ZH ? 'zh-CN' : 'en'
 const GROUPS = groups(LANG)
-// 多层数据多一条从指标出发的路径
-const ALL_PATHS = STRESS ? paths(LANG) : [...layeredPaths(LAYERS, LANG), ...paths(LANG)]
 /** 换语言：带着别的参数重新打开 */
 function langHref(lang: DemoLang) {
   const q = new URLSearchParams(location.search)
@@ -59,14 +61,60 @@ const OPTIONS: StrataOptions = {
 // 路径回放、看变化、映射审计是插件：不装就只是一张 3D 图
 const PLUGINS = [pathPlugin(), diffPlugin(), auditPlugin()] as const
 
+function projection(engine: Strata) {
+  const { hidden, expanded, heroMix, selected } = engine.view
+  return { hidden, expanded, heroMix, selected }
+}
+
 export function App() {
   const [kit, setKit] = useState<Engine | null>(null)
   const engine = kit?.strata ?? null
-  const [mode, setModeState] = useState<Mode>('panorama')
+  const [baseMode, setModeState] = useState<Exclude<Mode, 'subgraph'>>('panorama')
+  const panorama = useRef<Pick<StrataView, 'hidden' | 'expanded' | 'heroMix' | 'selected'> | null>(null)
+  const subgraph = useStrataState(engine, 'subgraph')
+  const mode = subgraph ? 'subgraph' : baseMode
+  const [showLayers, setShowLayers] = useState(false)
+  const panels = useRef<HTMLDivElement>(null)
   const [diff, setDiff] = useState<StrataDiff | null>(null)
   // 布局在后台算的时候标一下；大图算好了标出用了多久
   const layout = useStrataState(engine, 'layout')
+  const [selected, setSelected] = useState(false)
+  const detail = mode === 'panorama' && selected && !layout?.pending
+  useLayoutEffect(() => setSelected(engine?.selected != null), [engine, mode, layout])
   const [light, setLight] = useState(START_LIGHT)
+  // 分享链接只携带公开的数据集参数，不复制页面上的任意查询值。
+  const shareUrl = '?' + new URLSearchParams({
+    data: GRAPH, lang: LANG, theme: light ? 'light' : 'dark', layers: String(LAYERS),
+    ...(STRESS ? { stress: String(STRESS) } : {}),
+  })
+  const saved = usePathLibrary(baseMode === 'panorama' ? engine : null, {
+    storageKey: 'kgstrata:paths:v1:' + STORAGE_SCOPE,
+    shareUrl,
+  })
+  const handled = useRef<{ engine: Strata; hash: string } | null>(null)
+  const [invalidLink, setInvalidLink] = useState(false)
+  useEffect(() => {
+    if (!engine || !layout || layout.pending || baseMode !== 'panorama') return
+    const restore = () => {
+      const hash = location.hash
+      if (handled.current?.engine === engine && handled.current.hash === hash) return
+      handled.current = { engine, hash }
+      setInvalidLink(false)
+      if (!hash.startsWith(SUBGRAPH_PREFIX)) return
+      const before = engine.subgraph ? panorama.current : projection(engine)
+      if (!engine.restoreSubgraph(readSubgraphLink(hash))) return setInvalidLink(true)
+      panorama.current = before
+      setShowLayers(false)
+    }
+    restore()
+    window.addEventListener('hashchange', restore)
+    return () => window.removeEventListener('hashchange', restore)
+  }, [engine, layout, baseMode])
+  useEffect(() => {
+    if (!invalidLink) return
+    const timer = setTimeout(() => setInvalidLink(false), 4500)
+    return () => clearTimeout(timer)
+  }, [invalidLink])
   useEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
   }, [light])
@@ -75,11 +123,9 @@ export function App() {
     setLight(!light)
   }
   const data = useMemo(() => (STRESS ? stress(STRESS, LANG) : layered(LAYERS, LANG)), [])
-  // 看变化：在当前这份数据上做一组改动（大图用两层的那份演示）
-  const versions = useMemo(() => {
-    const base = STRESS ? panorama(LANG) : data
-    return [base, diffAfter(base, LANG)] as const
-  }, [data])
+  const routes = useMemo(() => (STRESS ? stressPaths(data, LANG) : [...layeredPaths(LAYERS, LANG), ...paths(LANG)]), [data])
+  // 合成数据只有一版，不拿商城的两版冒充大图比较。
+  const after = useMemo(() => (STRESS ? null : diffAfter(data, LANG)), [data])
 
   const onReady = useCallback((e: Strata, [p, d, a]: [PathApi, DiffApi, AuditApi]) => {
     setKit({ strata: e, path: p, diff: d, audit: a })
@@ -110,18 +156,33 @@ export function App() {
   }, [])
 
   const setMode = async (m: Mode) => {
-    if (!kit || m === mode) return
-    setModeState(m)
+    setShowLayers(false)
+    if (!kit || m === mode || layout?.pending || !kit.strata.data) return
     if (mode === 'audit') kit.audit.exit()
+    if (m === 'subgraph') {
+      kit.path.clear()
+      kit.diff.exit()
+      panorama.current = projection(kit.strata)
+      setModeState('panorama')
+      kit.strata.startSubgraph()
+      return
+    }
+    kit.strata.clearExploration()
+    // 打开子图或添加折叠节点可能改变投影，切回其他模式时沿用进入探索前的图层与展开状态。
+    if (mode === 'subgraph' && panorama.current) {
+      kit.strata.setView(panorama.current)
+      panorama.current = null
+    }
+    setModeState(m)
     if (m === 'audit') {
       kit.path.clear()
       kit.diff.exit()
       kit.audit.show(SET === shop ? undefined : SAGA.AUDIT)
       return
     }
-    if (m === 'diff') {
+    if (m === 'diff' && after) {
       kit.path.clear()
-      const d = await kit.diff.show(versions[0], versions[1], { replaces: DIFF_REPLACES })
+      const d = await kit.diff.show(data, after, { replaces: DIFF_REPLACES })
       // 等的时候切走了：插件已经作废这次请求
       if (!d) return
       kit.diff.update({ layer: 'union', selectedHunk: null, t: 0 })
@@ -133,12 +194,34 @@ export function App() {
     if (m === 'panorama') kit.path.clear()
   }
 
-  // 右侧面板挡住的宽度：路径、变化模式有宽面板，全景只有窄图例
-  useEffect(() => {
-    if (!engine) return
-    const wide = window.innerWidth > 760
-    engine.setInset({ right: !wide ? 0 : mode === 'panorama' ? (STRESS ? 0 : 200) : 350 })
-  }, [engine, mode])
+  // 窄屏只有一个展开的面板。路径展开、比较完成、转屏都会改变实际可用的取景区域。
+  useLayoutEffect(() => {
+    const el = panels.current
+    if (!engine || !el) return
+    const measure = () => {
+      const box = el.getBoundingClientRect()
+      if (!box.height) {
+        // 桌面容器 display: contents，图层和右侧面板分别定位。
+        const side = el.querySelector<HTMLElement>('.side')
+        engine.setInset({ top: 60, left: mode === 'subgraph' ? 18 : 198, right: side ? side.offsetWidth + 34 : 0 })
+      } else if (box.width < window.innerWidth / 2) {
+        engine.setInset({ top: 56, right: window.innerWidth - box.left + 6 })
+      } else {
+        const top = 104, bottom = window.innerHeight - box.top + 6
+        // 短屏也要留出可滚动的关系列表。等量缩减两端的留白，保留可见区中心，避免触发 60% 的取景保护。
+        const trim = Math.max(0, (top + bottom - window.innerHeight * 0.59) / 2)
+        engine.setInset({ top: top - trim, bottom: bottom - trim })
+      }
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    observer?.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [engine, mode, diff, detail])
 
   // 图例：数据里不止一个分组时（网上商城的表还按「系统」分），可以换着色的分组。只换颜色，位置不动（setColorBy）
   const [coloring, setColoring] = useState(data.groupings?.[0]?.id ?? '')
@@ -156,7 +239,11 @@ export function App() {
 
   return (
     <div className="app">
-      <StrataCanvas className="stage" data={data} options={OPTIONS} plugins={PLUGINS} onReady={onReady}>
+      <StrataCanvas className="stage" data={data} options={OPTIONS} plugins={PLUGINS} onReady={onReady}
+        onSelect={({ node }) => {
+          setSelected(!!node)
+          if (mode === 'panorama' && node) setShowLayers(false)
+        }}>
         <header className="brand">
           <span className="mark">kgstrata</span>
           <span className="sub">
@@ -190,66 +277,82 @@ export function App() {
               ['path', ZH ? '路径' : 'Paths'],
               ['diff', ZH ? '变化' : 'Changes'],
               ['audit', ZH ? '审计' : 'Audit'],
+              ['subgraph', ZH ? '探索' : 'Explore'],
             ] as const
-          ).map(([m, word]) => (
-            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>
+          ).filter(([m]) => (m !== 'diff' || after !== null) && (m !== 'path' || routes.length > 0)).map(([m, word]) => (
+            <button key={m} role="tab" aria-selected={mode === m} disabled={!engine?.data || layout?.pending} onClick={() => setMode(m)}>
               {word}
             </button>
           ))}
         </nav>
 
-        <aside className="layers kgs-panel">
-          <LayerList badges={badges} />
-          <FollowToggle />
-          {/* 正好两张图时，「主次」滑杆演示连续过渡：左头第一张图当主角，右头第二张，中间两层一样大 */}
-          <HeroMixSlider />
-          <SpreadSlider />
-        </aside>
+        <div ref={panels} className="panels" data-layers={showLayers} data-mode={detail ? 'detail' : mode}>
+          {subgraph && engine && <SubgraphPanel engine={engine} graph={subgraph} zh={ZH} shareUrl={shareUrl} storageKey={'kgstrata:subgraphs:v1:' + STORAGE_SCOPE} />}
+          {!subgraph && <aside className="layers kgs-panel" id="layer-controls">
+            <LayerList badges={badges} />
+            <FollowToggle />
+            {/* 正好两张图时，「主次」滑杆演示连续过渡：左头第一张图当主角，右头第二张，中间两层一样大 */}
+            <HeroMixSlider />
+            <SpreadSlider />
+          </aside>}
 
-        <ViewButtons className="cams" />
-
-        {mode === 'panorama' && !STRESS && (
-          <aside className="side kgs-panel legend">
-            {(data.groupings?.length ?? 0) > 1 && (
-              <div className="kgs-seg" role="group" aria-label={ZH ? '着色' : 'Colour by'}>
-                {data.groupings!.map((g) => (
-                  <button key={g.id} type="button" aria-pressed={g.id === coloring} onClick={() => colorBy(g.id)}>
+          {detail && <NodeDetails className="side" pathActions={saved.actions} />}
+          {mode === 'panorama' && !detail && !STRESS && (
+            <aside className="side kgs-panel legend">
+              {(data.groupings?.length ?? 0) > 1 && (
+                <div className="kgs-seg" role="group" aria-label={ZH ? '着色' : 'Colour by'}>
+                  {data.groupings!.map((g) => (
+                    <button key={g.id} type="button" aria-pressed={g.id === coloring} onClick={() => colorBy(g.id)}>
+                      {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <ul>
+                {(legend?.groups ?? GROUPS).map((g) => (
+                  <li key={g.id} onMouseEnter={() => engine?.highlightGroup(`${coloring}/${g.id}`)} onMouseLeave={() => engine?.highlightGroup(null)}>
+                    {/* 亮色下图里的组色是压深过的（inkOf）：图例跟着 */}
+                    <i style={light ? { background: g.color && inkOf(g.color) } : { background: g.color, boxShadow: `0 0 10px ${g.color}` }} />
                     {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
-                  </button>
+                  </li>
                 ))}
-              </div>
-            )}
-            <ul>
-              {(legend?.groups ?? GROUPS).map((g) => (
-                <li key={g.id} onMouseEnter={() => engine?.highlightGroup(`${coloring}/${g.id}`)} onMouseLeave={() => engine?.highlightGroup(null)}>
-                  {/* 亮色下图里的组色是压深过的（inkOf）：图例跟着 */}
-                  <i style={light ? { background: g.color && inkOf(g.color) } : { background: g.color, boxShadow: `0 0 10px ${g.color}` }} />
-                  {pickText(g.name, ZH ? 'zh-CN' : 'en') ?? g.id}
-                </li>
-              ))}
-            </ul>
-          </aside>
-        )}
+              </ul>
+            </aside>
+          )}
 
-        {mode === 'path' && (
-          <aside className="side kgs-panel">
-            <PathList paths={ALL_PATHS} />
-          </aside>
-        )}
+          {mode === 'path' && (
+            <aside className="side kgs-panel">
+              <PathList paths={routes} />
+            </aside>
+          )}
 
-        {mode === 'audit' && (
-          <aside className="side kgs-panel">
-            <AuditPanel />
-          </aside>
-        )}
+          {mode === 'audit' && (
+            <aside className="side kgs-panel">
+              <AuditPanel />
+            </aside>
+          )}
 
-        {mode === 'diff' && diff && (
-          <aside className="side kgs-panel">
-            <DiffPanel />
-          </aside>
-        )}
+          {mode === 'diff' && diff && (
+            <aside className="side kgs-panel">
+              <DiffPanel />
+            </aside>
+          )}
 
+          {!subgraph && <div className="tools">
+            <div className="camera-tools">
+              <ViewButtons className="cams" />
+              {mode === 'panorama' && saved.library}
+            </div>
+            <button type="button" className="layer-toggle" aria-controls="layer-controls" aria-expanded={showLayers} onClick={() => setShowLayers(!showLayers)}>
+              {ZH ? '图层' : 'Layers'}
+            </button>
+          </div>}
+        </div>
+
+        {mode === 'panorama' && <NodeSearch />}
+        {invalidLink && <div role="alert" className="kgs-panel sg-warning">{ZH ? '子图链接无效或与当前数据不匹配。' : 'Invalid or outdated subgraph link.'}</div>}
         <NodeTip />
+        <NodeLens />
       </StrataCanvas>
     </div>
   )

@@ -37,7 +37,7 @@ path.on('step', ({ ids, reached }) => console.log(`${reached}/${ids.length}`))
 | `play(ids)` | `(ids: string[]) => void` | Walks the given node ids in order, one step every 0.8 s (`STEP`). A folded child counts as its drawn ancestor; consecutive steps on the same node merge; steps in hidden layers are skipped and the gap is drawn dashed. Clears the selection, releases a single-layer focus, frames the path. Does nothing before `setData`. |
 | `clear()` | `() => void` | Stops and forgets the path. If the path framed the camera and the user has not moved it since, the camera returns to the overview. |
 | `ids` | `string[] \| null` | The ids given to `play`, or `null`. |
-| `progress` | `PathProgress` | `{ ids, reached }`: the steps actually walked (after skipping hidden layers and merging) and how many are lit. Same value as the `step` event. |
+| `progress` | `PathProgress` | `{ ids, reached, stepIndices? }`: the steps actually walked and how many are lit. When these steps differ from the input, `stepIndices[k]` maps input step `k` to its zero-based index in `ids` (-1 if skipped; merged steps share an index). Same value as the `step` event. |
 | `shot(opts?)` | `(opts?: { duration?: number }) => void` | Frames the whole path. `duration` in seconds (default 1.2; `0` jumps). |
 | `on('step', cb)` | `() => void` | Called when `progress` changes: a new step lit, or the walked steps changed after hiding a layer or expanding a node. |
 
@@ -305,12 +305,13 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 | Member | Meaning |
 |---|---|
 | `overlay(layer)` | Adds an overlay. |
-| `onFrame(cb)` | Called every frame before styling, with `{ time, dt }`. |
+| `onFrame(cb, needsFrame?)` | Called every frame before styling, with `{ time, dt }`. The optional predicate controls whether the hook requests another frame. |
+| `invalidate?.()` | Requests a frame after changing plugin state. Multiple requests coalesce. |
 | `onChange(cb)` | `'data'` new data; `'model'` the normal view was rebuilt (expand/collapse); `'hidden'` hidden layers changed; `'mode'` a mode took over; `'theme'` the theme changed (rebuild your own models and colours from `ctx.theme`). |
 | `onExpand(cb)` | Called on expand/collapse before the core rebuilds. Return `true` to handle it yourself (the core then does not rebuild). |
 | `onDispose(cb)` | Called from `strata.dispose()`. |
 | `registerView(key, { get, set })` | Adds a field to `strata.view` / `setView()`. Throws `view-core-key` or `view-key-taken` on a clash. |
-| `on(event, cb)` | Core events (same names as `strata.on`). |
+| `on(event, cb, options?)` | Core events as in `strata.on`. A passive `tick` listener does not request frames. |
 
 There is no `emit`: a plugin cannot fake core events (`hover`, `select`, `hero`…). The core emits them itself when you call the methods above (`select`, `followTo`, `releaseFocus`; taking over and releasing emit `hover(null)`). Give your plugin its own events with an `Emitter` on its API, as both bundled plugins do.
 
@@ -330,6 +331,8 @@ Every frame the `Looks` go through a fixed pipeline; each writer owns its part:
 3. **Core post-processing**: hidden layers fade out (nodes, lines, plates). Applies to modes too.
 
 `onFrame` callbacks run before step 1.
+
+By default frame hooks, overlays and modes request continuous frames. To allow idle sleep, supply a predicate such as `() => playing` as the second argument to `onFrame` or as the overlay or mode's `needsFrame` method. It controls scheduling, not whether the callback runs on a frame requested elsewhere. Call `ctx.invalidate?.()` when playback starts or plugin state changes outside the engine. The engine clock pauses during sleep.
 
 ### Example: highlight nodes of one type
 

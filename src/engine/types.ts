@@ -29,8 +29,8 @@ export interface Inset {
 
 /**
  * Injects a layout. The engine asks it whenever it lays out a graph (the collapsed normal view; the
- * union of both versions while comparing). Return a `StrataLayout` to use it (if nodes are missing or
- * the layer count does not match, `setData` returns a `'layout-incomplete'` warning and computes the
+ * union of both versions while comparing). Return a `StrataLayout` to use it (if invalid or incompatible
+ * with the graph or requested anchor, `setData` returns a `'layout-incomplete'` warning and computes the
  * layout itself); return `null` / `undefined` to let the engine compute it. `defaults` is what the
  * engine would pass to `layoutStrata` (plate radius, anchor layer), so `layoutStrata(data, defaults)`
  * reproduces the built-in result.
@@ -218,6 +218,18 @@ export interface PointerPosition {
 /** What the `hover` event carries: the node, and where the pointer is. */
 export interface HoverInfo extends NodeInfo {
   pointer: PointerPosition
+}
+
+/** Ambiguous click or tap. Subscribing to `overlap` defers selection until the host calls `choose`. */
+export interface OverlapInfo {
+  /** Original click in canvas CSS pixels. */
+  pointer: PointerPosition
+  /** Direct hits first, otherwise near ties. Coordinates and radius are in canvas CSS pixels. */
+  candidates: readonly (NodeInfo & PointerPosition & { radius: number; color: string })[]
+  /** Draw a magnified, label-free crop on the next frame. Size the target in CSS pixels. */
+  preview(target: HTMLCanvasElement, zoom?: number): void
+  /** Resolve once by candidate id, or dismiss with null. Stale choices have no effect. */
+  choose(id: string | null): void
 }
 
 /** Who caused a selection: the pointer, or code (`select()`, restoring with `setView`, plugins). */

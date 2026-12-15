@@ -1,4 +1,5 @@
 import type { Bridge } from './bridge.js'
+import type { PathOverlay } from './comparison.js'
 import { mixHex } from './color.js'
 import { nodeColor, type Model } from './model.js'
 import type { Theme } from './theme.js'
@@ -13,6 +14,11 @@ export interface StyleState {
   stage: { levels: number[]; sides: number[] } | null
   /** 叠加层插件要强调的一串节点（见 Spotlight）。null = 没有 */
   spot: Spotlight | null
+  /** rank 记录邻域距离或当前路线序号，overlay 额外显示所有候选经过的节点与边。 */
+  scope?: {
+    rank: Int32Array; path: Set<number> | null; allowed?: Set<number>; overlay?: PathOverlay
+    picking?: boolean; plane?: Map<number, readonly [number, number]>; colors?: Map<number, string>
+  }
   /** 穿透：被隐藏的层隔开的节点之间的关系（见 bridge.ts），以及它们现在显出来多少 0..1 */
   bridges?: Bridge[]
   bridgeIn?: number
@@ -149,6 +155,10 @@ export class Styler {
     this.rest = base.nodes.map((n, i) => {
       const color = nodeColor(m, i)
       const rest = this.restOf(i, rank[i], this.labelMode(i, labels))
+      if (theme.scheme === 'light') {
+        rest.labelSize += 1
+        rest.labelWeight = 500
+      }
       const gc = n.group >= 0 ? m.groupColors[n.group] : color
       const k = this.nodeK[n.layer]
       const alpha = n.mag <= 1 ? 1 : n.mag === 2 ? Math.max(0.7, Math.pow(k, 0.25)) : Math.max(0.42, Math.sqrt(k))
@@ -223,14 +233,25 @@ export class Styler {
     const { base, layout } = m
     const theme = this.theme
     const L = looks
-    const focus = s.hover >= 0 ? s.hover : s.selected
+    const scope = s.spot ? undefined : s.scope
+    const overlay = scope?.overlay
+    const multi = scope?.picking !== undefined
+    const plane = scope?.plane
+    const planeScale = plane ? Math.min(1, 0.5 + plane.size / 16) : 1
+    L.flat = !!plane
+    const focus = multi ? -1 : !scope && s.hover >= 0 ? s.hover : s.selected
     const lit = this.lit
     lit.fill(0)
     // 指着一个节点：它自己、它的邻居亮起来；同一个对应块里的节点也算（这张表还落着谁、这个本体还落在哪）
     // 夹在中间的层的节点同时在上、下两个块里：两个块都带出来
     const inFocus = this.inFocus
     inFocus.fill(0)
-    if (focus >= 0) {
+    if (scope) {
+      for (let i = 0; i < base.nodes.length; i++) {
+        if (multi) lit[i] = Math.max(0, scope.rank[i])
+        else if (scope.rank[i]) lit[i] = i === focus || i === s.hover ? 2 : 1
+      }
+    } else if (focus >= 0) {
       lit[focus] = 2
       for (const j of m.adj[focus]) lit[j] = Math.max(lit[j], 1)
       // 穿透过去的那一头也算邻居
@@ -248,8 +269,8 @@ export class Styler {
       }
     }
     // 强调的串：排第几（0 = 不在里面）
-    const spotOn = !!s.spot
-    const order = s.spot ? s.spot.rank : this.none
+    const spotOn = !!s.spot || !!scope?.path
+    const order = s.spot ? s.spot.rank : scope?.path ? scope.rank : this.none
     // 领域强调：指着一个节点，它的疆域微亮
     for (let g = 0; g < L.groups.length; g++) L.groups[g] = 0
     if (focus >= 0) {
@@ -266,7 +287,7 @@ export class Styler {
     // 层的分量：分主次时按主次来；聚焦一层时其余压到很暗
     for (let li = 0; li < L.layers.length; li++) {
       const w = s.stage ? (s.stage.levels[li] ?? 1) : 1
-      L.layers[li] = s.focusLayer === null ? w : s.focusLayer === li ? 1 : 0.18
+      L.layers[li] = plane ? 1 : s.focusLayer === null ? w : s.focusLayer === li ? 1 : 0.18
     }
     // 配角层额外退多少（theme.recede）按“比最重的那层轻多少”算：两层一样重时（主次滑杆在中间）谁也不是配角，都不退
     const top = Math.max(...L.layers, 1e-6)
@@ -274,7 +295,7 @@ export class Styler {
     L.neutral = 0
     L.ripples.length = 0
     // 指着某样东西、强调一串节点时，地面退后一步：对比来自压暗别的
-    L.ground = spotOn || focus >= 0 ? 0.55 : 1
+    L.ground = spotOn || focus >= 0 || scope?.picking === false ? 0.55 : 1
 
     // 节点
     for (let i = 0; i < base.nodes.length; i++) {
@@ -282,13 +303,19 @@ export class Styler {
       const p = layout.nodes.get(n.id)!
       const r = this.rest[i]
       const o = L.nodes[i]
-      o.visible = true
-      o.x = p.x
-      o.z = p.z
+      const owners = overlay?.nodes.get(i)
+      o.visible = !scope || scope.rank[i] > 0 || !!owners || (!!scope.picking && scope.rank[i] === 0)
+      const pos = plane?.get(i)
+      o.x = pos?.[0] ?? p.x
+      o.z = pos?.[1] ?? p.z
       o.layer = n.layer
       o.lift = 0
       o.scale = 1
-      o.color = r.color
+      if (scope && (scope.path || i === focus || (multi && lit[i] === 2))) o.scale += Math.min(1.6, this.counts[n.layer] / 800)
+      if (multi && lit[i] === 2) o.scale *= 1.25
+      if (pos) o.scale = planeScale * (lit[i] === 2 ? 1.15 : 0.9) / Math.max(0.01, n.r)
+      const grouped = scope?.colors && lit[i] > 0
+      o.color = grouped ? scope.colors!.get(i) ?? theme.ungrouped : r.color
       o.ghost = false
       o.pulse = 0
       // 展开着、还有不带关系的子节点没画（超过 childLimit）：名字后面跟上没画的个数
@@ -296,25 +323,29 @@ export class Styler {
       o.badge = more ? `+${more}` : null
       o.label2 = null
       // 序号归用强调串的插件（路径回放），这里一律清掉
-      o.step = 0
+      o.step = scope?.path ? order[i] : 0
       let intensity = r.intensity
       let alpha = order[i] > 0 || lit[i] ? 1 : r.alpha
       // 一小圈很淡的柔光：珠子自己发的光。大图里再淡一些，不然叠成一片
       let halo = theme.haloAlpha[n.mag] * this.nodeK[n.layer]
       // 配角程度：主角 0，紧挨主角的层 1，更远的大于 1。越靠配角：名字越少、越小、越淡
-      const side = s.stage ? (s.stage.sides[n.layer] ?? 0) : 0
+      const side = !plane && s.stage ? (s.stage.sides[n.layer] ?? 0) : 0
       let lab = r.showLabel || (s.focusLayer === n.layer && r.mode !== 'hover') ? 1 : 0
       let prio = r.priority
       let ring = 0
       const layerOn = L.layers[n.layer]
       if (spotOn) {
-        if (order[i] > 0) {
+        if (order[i] > 0 || owners) {
           intensity = 1.22
           halo = 0.26
           lab = 1
-          prio = 3 - order[i] * 0.01
+          prio = order[i] ? 3 - order[i] * 0.01 : 2
           ring = 0.85
-          o.color = r.litColor
+          o.color = owners ? overlay!.color(owners) : r.litColor
+          if (owners) {
+            intensity = 1
+            if (!order[i]) ring = 0.45
+          }
         } else {
           intensity *= 0.32
           alpha *= 0.45
@@ -331,7 +362,7 @@ export class Styler {
           halo *= 0.4
           lab *= 0.35
         }
-      } else if (focus >= 0) {
+      } else if (focus >= 0 || (multi && lit[i])) {
         if (lit[i] === 2) {
           // 被指着的那个：略微发亮、一圈外环、一点点晕。不靠一大团光
           intensity = 1.25
@@ -344,6 +375,10 @@ export class Styler {
           intensity = 1.0
           halo = Math.max(halo, 0.16)
           prio += 1.5
+          if (scope?.rank[i] === 3) {
+            alpha *= 0.78
+            prio -= 0.7
+          }
           lab = 1
         } else {
           intensity *= 0.42
@@ -352,7 +387,7 @@ export class Styler {
           lab *= 0.3
         }
       }
-      if (s.focusLayer !== null && s.focusLayer !== n.layer) {
+      if (!plane && s.focusLayer !== null && s.focusLayer !== n.layer) {
         intensity *= 0.45
         alpha *= 0.4
         halo *= 0.2
@@ -372,16 +407,16 @@ export class Styler {
       o.intensity = intensity
       o.alpha = alpha
       const h = this.halos[i]
-      h.color = order[i] > 0 ? o.color : r.glow
+      h.color = order[i] > 0 || owners || grouped ? o.color : r.glow
       h.alpha = halo
       o.halo = halo > 0.01 ? h : null
       const rg = this.rings[i]
       rg.alpha = ring
-      rg.color = order[i] > 0 ? theme.accent : r.ringColor
+      rg.color = owners ? o.color : order[i] > 0 || multi ? theme.accent : r.ringColor
       o.ring = ring > 0 ? rg : null
       const lb = o.label!
-      lb.text = m.specs[i].label
-      lb.color = order[i] > 0 || lit[i] === 2 ? theme.highlight : lit[i] === 1 ? theme.label.primary : r.labelColor
+      lb.text = o.step ? `${o.step} · ${m.specs[i].label}` : m.specs[i].label
+      lb.color = order[i] > 0 || lit[i] === 2 ? theme.highlight : lit[i] === 1 || owners ? theme.label.primary : r.labelColor
       lb.alpha = lab
       // 字号按半号取整：连续变化时不会每一帧都重新排字
       lb.size = r.labelSize - Math.round(Math.min(side, 1) * 3) / 2
@@ -389,7 +424,12 @@ export class Styler {
       lb.priority = prio
       lb.mono = n.mono
       // 被指着的、它点亮的、强调串里的：名字出全，不截
-      lb.full = order[i] > 0 || i === s.selected || (focus >= 0 && lit[i] > 0)
+      lb.full = multi ? lit[i] === 2 : order[i] > 0 || !!owners || i === s.selected || (focus >= 0 && lit[i] > 0)
+      if (multi && i === s.hover) {
+        lb.alpha = 1
+        lb.priority = 4
+        lb.full = true
+      }
     }
 
     // 边
@@ -401,13 +441,15 @@ export class Styler {
       setEnd(o.a, a)
       setEnd(o.b, b)
       const len = Math.hypot(a.x - b.x, a.z - b.z)
-      o.visible = true
+      const owners = overlay?.edges.get(i)
+      o.visible = !!owners || !scope || ((scope.path ?? scope.allowed)?.has(i) ?? (a.visible && b.visible))
+      o.bend = owners ? overlay!.bends.get(i) : undefined
       o.dash = false
       o.progress = 1
       o.fromTarget = false
       o.phase = hash(i)
       // 平时线靠近中性色；被点亮的线（悬停节点的那几条）用回节点的本色
-      const hot = focus >= 0 && (e.s === focus || e.t === focus)
+      const hot = multi ? lit[e.s] === 2 || lit[e.t] === 2 : focus >= 0 && (e.s === focus || e.t === focus)
       o.colorA = hot ? this.rest[e.s].color : e.kind === 'cross' ? this.rest[e.s].map : this.rest[e.s].edge
       o.colorB = hot ? this.rest[e.t].color : e.kind === 'cross' ? this.rest[e.t].map : this.rest[e.t].edge
       let alpha: number
@@ -455,8 +497,24 @@ export class Styler {
         intensity = 1
         // 平时不放彗星：方向只在悬停时才交代（强调串的方向由用它的插件自己画）
       }
-      const inc = focus >= 0 && (e.s === focus || e.t === focus)
-      if (spotOn) {
+      const inc = hot
+      if (scope && (!scope.picking || (lit[e.s] && lit[e.t]))) {
+        if (scope.colors) {
+          o.colorA = a.color
+          o.colorB = b.color
+        }
+        alpha = scope.path ? 0.94 : inc ? 0.75 : 0.48
+        width = scope.path ? 1.8 : inc ? 1.2 : 0.9
+        if (scope.path) {
+          o.dash = false
+          o.colorA = o.colorB = owners ? overlay!.color(owners) : theme.accent
+          if (owners) {
+            const active = scope.path.has(i)
+            width = (active ? 2.4 : 1.55) + (owners.length > 1 ? 0.55 : 0)
+            alpha = active ? 1 : 0.78
+          }
+        }
+      } else if (spotOn) {
         alpha *= 0.22
         flow = 0
       } else if (focus >= 0) {
@@ -482,7 +540,10 @@ export class Styler {
         }
       }
       const la = Math.min(L.layers[a.layer], L.layers[b.layer])
-      if (s.focusLayer !== null && (a.layer !== s.focusLayer || b.layer !== s.focusLayer)) {
+      if (plane) {
+        o.arc = 0
+        o.dash = e.kind === 'cross'
+      } else if (s.focusLayer !== null && (a.layer !== s.focusLayer || b.layer !== s.focusLayer)) {
         alpha *= 0.15
         flow = 0
       } else if (la < 1) alpha *= e.kind === 'cross' ? 1 : la * Math.min(recede(a.layer), recede(b.layer))
@@ -492,7 +553,7 @@ export class Styler {
       o.flow = flow
     }
     // 穿透线：额外的边。细的虚线，分量大的（经过的中间节点多）实一点
-    const bridges = s.bridges ?? []
+    const bridges = scope ? [] : s.bridges ?? []
     const bridgeIn = s.bridgeIn ?? 1
     for (let k = 0; k < bridges.length; k++) {
       const br = bridges[k]

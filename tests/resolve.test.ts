@@ -169,6 +169,31 @@ describe('resolve', () => {
     expect(table.edges).toEqual([{ id: 't_inv|外键|t_ent', source: 't_inv', target: 't_ent', label: '外键', type: '外键', weight: 1, members: ['fk'] }])
   })
 
+  it.each([false, true])('上卷遇到同 id 的直接关系只计一次，不吞掉另有 id 的平行边（反序 %s）', (reverse) => {
+    const d = sample()
+    const direct = { source: 't_inv', target: 't_ent', type: '外键', label: '表级', weight: 3, attrs: { on: 'direct' } }
+    d.relations.push(direct, { ...direct, id: 'other' }, { source: 'ent', target: 't_ent', type: '落地', primary: true })
+    if (reverse) d.relations.reverse()
+    const { data, issues } = normalize(d)
+    expect(issues).toEqual([])
+    const r = project(data)
+    const edges = r.layers[1].edges!
+    expect(edges).toHaveLength(2)
+    const combined = edges.find((e) => e.id === 't_inv|外键|t_ent')!
+    expect(combined).toMatchObject({ label: '表级', weight: 4 })
+    expect(combined.members?.toSorted()).toEqual(['fk', 't_inv|外键|t_ent'])
+    expect(combined.attrs).toBeUndefined()
+    expect(edges.find((e) => e.id === 'other')).toMatchObject(direct)
+    expect(r.links).toHaveLength(2)
+    expect(r.links.find((m) => m.source === 'ent')).toMatchObject({ primary: true, weight: 3 })
+    const ids = toKgdiffGraph(r).edges.map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    const open = project(data, ['t_inv', 't_ent'])
+    expect(open.layers[1].edges?.find((e) => e.id === combined.id)).toMatchObject(direct)
+    expect(open.layers[1].edges?.find((e) => e.id === 'fk')?.attrs).toEqual({ on: 'ent_id = id' })
+    expect(project(data)).toEqual(r)
+  })
+
   it('同层的关系是那一层的边，没写 id 的自动生成', () => {
     expect(onto.edges!.map((e) => e.id)).toEqual(['person||invest', 'invest||ent'])
   })
@@ -328,6 +353,42 @@ describe('原型上的名字也是合法的 id', () => {
       expect(g.nodes.find((n) => n.id === name)!.replaces).toBeUndefined()
     })
   }
+})
+
+describe('外部 JSON', () => {
+  it('缺列表或嵌套字段形状不对：指出位置，整份拒绝，不抛异常', () => {
+    const cases: [unknown, string][] = [
+      [null, '$'], [[], '$'], [{ version: 2 }, 'layers'],
+      [{ ...sample(), nodes: {} }, 'nodes'], [{ ...sample(), relations: null }, 'relations'],
+      [{ ...sample(), layers: [null] }, 'layers[0]'],
+      [{ ...sample(), groupings: [{ id: 'g' }] }, 'groupings[0].groups'],
+      [{ ...sample(), groupings: [{ id: 'g', groups: [null] }] }, 'groupings[0].groups[0]'],
+      [{ ...sample(), nodes: [{ layer: 'onto', id: 4 }] }, 'nodes[0].id'],
+      [{ ...sample(), nodes: [{ layer: 'onto', id: 'o', groups: { d: 1 } }] }, 'nodes[0].groups'],
+      [{ ...sample(), nodes: [{ layer: 'onto', id: 'o', parent: [] }] }, 'nodes[0].parent'],
+      [{ ...sample(), relations: [{ source: 'x', target: {} }] }, 'relations[0].target'],
+      [{ ...sample(), relations: [{ source: 'x', target: 'y', primary: 'false' }] }, 'relations[0].primary'],
+      [{ ...sample(), relations: [{ source: 'x', target: 'y', attrs: [] }] }, 'relations[0].attrs'],
+    ]
+    for (const [value, path] of cases) {
+      const issues = validate(value)
+      expect(issues).toMatchObject([{ level: 'error', code: 'invalid-shape', message: expect.stringContaining(path) }])
+      expect(isFatal(issues[0])).toBe(true)
+      const result = normalize(value as StrataData)
+      expect(result.issues).toEqual(issues)
+      expect(result.data).toEqual({ groups: [], layers: [], nodes: [], relations: [] })
+    }
+    expect(validate({ version: 2 }, { locale: 'zh-CN' })[0].message).toContain('结构')
+    expect(validate({ version: { toString: 1 } })[0].code).toBe('version')
+  })
+
+  it('空图、带嵌套属性的 JSON 有效，语义问题仍按原问题码处理', () => {
+    expect(validate({ version: 2, layers: [], nodes: [], relations: [] })).toEqual([])
+    const d = sample()
+    d.nodes[0].attrs = { nested: [{ n: 1 }, false, null] }
+    d.relations[0].weight = -1
+    expect(validate(JSON.parse(JSON.stringify(d)))).toMatchObject([{ code: 'bad-weight', level: 'warning' }])
+  })
 })
 
 describe('契约版本不对：整份数据用不了', () => {

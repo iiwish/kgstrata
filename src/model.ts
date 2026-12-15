@@ -1,7 +1,7 @@
 import { mixHex } from './color.js'
 import { childSections } from './layout/children.js'
 import { DARK, inkOf, type Theme } from './theme.js'
-import type { BaseEdge, BaseNode, LinkClass, NodeShape, PlacedNode, Resolved, ResolvedNode, StrataLayout } from './types.js'
+import type { BaseEdge, BaseNode, LinkClass, NodeShape, PlacedNode, Resolved, ResolvedLink, ResolvedNode, StrataLayout } from './types.js'
 import type { RendererBase } from './renderer/index.js'
 
 export const DEFAULT_SHAPE: NodeShape = 'bead'
@@ -36,6 +36,8 @@ export interface Model {
   edgeTag: string[]
   /** 每条边的关系 id（Resolved 里的，上卷过的是上卷后的）；父节点到子节点的包含线是空串 */
   edgeId: string[]
+  /** 与绘制下标一一对应，保留平行边和上卷信息。包含线没有原始关系。 */
+  edgeSpec: (ResolvedLink | null)[]
   /** 跨层的边是哪一种映射线；不是映射（或不是跨层）为 null */
   edgeClass: (LinkClass | null)[]
   groupColors: string[]
@@ -146,20 +148,22 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
   const edgeTag: string[] = []
   const edgeClass: (LinkClass | null)[] = []
   const edgeId: string[] = []
-  const add = (s: string, t: string, kind: BaseEdge['kind'], tag: string, id: string, cls: LinkClass | null = null) => {
+  const edgeSpec: (ResolvedLink | null)[] = []
+  const add = (s: string, t: string, kind: BaseEdge['kind'], spec: ResolvedLink | null, cls: LinkClass | null = null) => {
     const a = index.get(s)
     const b = index.get(t)
     if (a === undefined || b === undefined || a === b) return
     edges.push({ s: a, t: b, kind })
-    edgeTag.push(tag)
-    edgeId.push(id)
+    edgeSpec.push(spec)
+    edgeTag.push(spec?.type ?? '')
+    edgeId.push(spec?.id ?? '')
     edgeClass.push(cls)
   }
   data.layers.forEach((layer) => {
-    for (const n of layer.nodes) if (n.parent !== undefined) add(n.parent, n.id, 'contain', '', '')
-    for (const e of layer.edges ?? []) add(e.source, e.target, 'intra', e.type ?? '', e.id)
+    for (const n of layer.nodes) if (n.parent !== undefined) add(n.parent, n.id, 'contain', null)
+    for (const e of layer.edges ?? []) add(e.source, e.target, 'intra', e)
   })
-  for (const l of data.links) add(l.source, l.target, 'cross', l.type ?? '', l.id, layout.linkClass.get(l.id) ?? null)
+  for (const l of data.links) add(l.source, l.target, 'cross', l, layout.linkClass.get(l.id) ?? null)
   const adj: number[][] = nodes.map(() => [])
   const incident: number[][] = nodes.map(() => [])
   const edgeAt = new Map<string, number>()
@@ -204,7 +208,7 @@ export function buildModel(data: Resolved, layout: StrataLayout, theme: Theme = 
     },
   }
   const blocksOf = nodes.map((n) => layout.nodes.get(n.id)?.blocks ?? [])
-  return { data, layout, base: { nodes, edges }, specs, index, adj, incident, edgeAt, edgeTag, edgeId, edgeClass, groupColors, blocksOf, renderer, theme, coloring }
+  return { data, layout, base: { nodes, edges }, specs, index, adj, incident, edgeAt, edgeTag, edgeId, edgeSpec, edgeClass, groupColors, blocksOf, renderer, theme, coloring }
 }
 
 /** 节点的本色：饱和的领域色，只往白里兑一点。没有领域的用中性的浅蓝灰 */

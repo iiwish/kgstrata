@@ -390,6 +390,33 @@ export function layeredPaths(count: number, lang: DemoLang = 'zh'): DemoPath[] {
 
 // ─── 压力数据 ────────────────────────────────────────────────────────────────
 
+/** 以主映射为中心，在本体和表上各多走一步；小图没有相邻节点时只走映射。 */
+export function stressPaths(data: StrataData, lang: DemoLang = 'zh'): DemoPath[] {
+  const names = new Map(data.nodes.map((n) => [n.id, n.label]))
+  const neighbour = new Map<string, string>()
+  for (const { source, target, type } of data.relations) {
+    if (type === 'maps-to') continue
+    if (!neighbour.has(source)) neighbour.set(source, target)
+    if (!neighbour.has(target)) neighbour.set(target, source)
+  }
+  const paths: DemoPath[] = []
+  // 生成器把每张表分量最大的映射放在最前面。
+  for (const { source, target, type } of data.relations) {
+    if (type !== 'maps-to' || paths.some((p) => p.id === target)) continue
+    const nodes = [source, target]
+    const before = neighbour.get(source)
+    const after = neighbour.get(target)
+    if (before) nodes.unshift(before)
+    if (after) nodes.push(after)
+    const start = names.get(nodes[0])
+    const end = names.get(nodes[nodes.length - 1])
+    const question = lang === 'zh' ? `从${start} 到 ${end} 怎么走？` : `How does ${start} reach ${end}?`
+    paths.push({ id: target, question, nodes })
+    if (paths.length === 4) break
+  }
+  return paths
+}
+
 function mulberry32(seed: number) {
   let a = seed >>> 0
   return () => {

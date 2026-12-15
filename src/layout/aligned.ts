@@ -153,23 +153,28 @@ export function layoutAligned(
       p.tz = p.z = p.tz + Math.sin(a) * rho
     })
   }
-  const radii = mapped.map(rOf)
-  const minD = (i: number, j: number) => radii[i] + radii[j] + 1.4
-  for (let it = 0; it < 80; it++) {
-    for (const p of pts) {
-      if (p.pinned) continue
-      p.x += (p.tx - p.x) * 0.1
-      p.z += (p.tz - p.z) * 0.1
+  // 一对一的层没有可移动的点，无需做任何一轮分离。
+  if (pts.some((p) => !p.pinned)) {
+    const radii = mapped.map(rOf)
+    const minD = (i: number, j: number) => radii[i] + radii[j] + 1.4
+    const maxD = 2 * radii.reduce((max, r) => Math.max(max, r), 0) + 1.4
+    for (let it = 0; it < 100; it++) {
+      if (it < 80) {
+        for (const p of pts) {
+          if (p.pinned) continue
+          p.x += (p.tx - p.x) * 0.1
+          p.z += (p.tz - p.z) * 0.1
+        }
+      }
+      separate(pts, minD, maxD)
     }
-    separate(pts, minD)
   }
-  for (let it = 0; it < 20; it++) separate(pts, minD)
   for (const p of pts) out.set(p.id, { x: p.x, z: p.z })
 
   // ── 没有映射的：外圈，朝着本层邻居的方向 ──
   const orphans = nodes.filter((n) => !byAligned.has(n.id))
   if (orphans.length > 0) {
-    const reach = Math.max(R, ...pts.map((p) => Math.hypot(p.x, p.z)))
+    const reach = pts.reduce((max, p) => Math.max(max, Math.hypot(p.x, p.z)), R)
     layoutRing(orphans, {
       R: reach,
       rOf,

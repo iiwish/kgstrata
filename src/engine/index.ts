@@ -13,19 +13,26 @@ import { createTheme, type DeepPartial, type Theme } from '../theme.js'
 import { colorGroupings } from '../model.js'
 import { Styler } from '../styler.js'
 import type { DataIssue, LabelOptions, Normalized, Resolved, StrataData, StrataLayout } from '../types.js'
-import { emit, hiddenOf, indexOf, layerIndex, layersOf, type Core } from './core.js'
-import { Expansion, injectedLayout, layoutDefaults, nodeCount, normalizeOptions, rebuildModel, wantsWorker } from './expansion.js'
+import { dismissOverlap, emit, hiddenOf, indexOf, layerIndex, layersOf, on, type Core } from './core.js'
+import { isPathBookmark, preparePath, savePath, type PathBookmark } from './bookmark.js'
+import { explorationImage } from './exploration-image.js'
+import { nodeDetails, type NodeDetails } from './details.js'
+import { clearExploration, explore, frameExploration, selectPath, type ExplorationFilter, type NodeExploration } from './explore.js'
+import { Expansion, injectedLayout, LAYOUT_WORKER_MIN, layoutDefaults, nodeCount, normalizeOptions, rebuildModel, wantsWorker } from './expansion.js'
 import { adoptMix, heroOnLoad, NO_HERO, yieldHero } from './hero.js'
 import { followTo, heroNow, heroTo, mixTo, switchTo } from './hero-actions.js'
 import { arrange, HiddenLayers, layerInfos } from './layers.js'
 import { PluginHost } from './plugins.js'
-import { hoverAt, nodeInfo, Pointer } from './pointer.js'
+import { hoverAt, nodeInfo, pickWithOverlap, Pointer } from './pointer.js'
 import { FrameLoop } from './loop.js'
-import { camera } from './shots.js'
-import type { HeroInfo, Inset, LayerInfo, LayoutInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
+import { camera, rememberCamera, worldPoints } from './shots.js'
+import { locatePath, searchNodes, type NodeMatch, type NodeSearchOptions } from './search.js'
+import { editSubgraph, saveSubgraph, startSubgraph, updateSubgraph, validSubgraph, type Subgraph, type SubgraphBookmark, type SubgraphEdit, type SubgraphImageOptions } from './subgraph.js'
+import { beginNodeDrag } from './subgraph-drag.js'
+import type { HeroInfo, Inset, LayerInfo, LayoutInfo, PointerPosition, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 import { applyView, colorByOf, focusOf, groupOf, readView, selectedOf, viewTargetOf, type ViewTarget } from './view.js'
 
-export type { HeroInfo, HoverInfo, Inset, LayerInfo, LayoutInfo, LayoutProvider, NodeInfo, PointerPosition, SelectInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
+export type { HeroInfo, HoverInfo, Inset, LayerInfo, LayoutInfo, LayoutProvider, NodeInfo, OverlapInfo, PointerPosition, SelectInfo, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 
 // kgstrata 的核心：数据 → 布局 → 样式 → 渲染。管主次、隐藏层、节点的展开、悬停和选中、镜头、事件。
 // 路径回放、看变化这些是插件（strata.use），核心不认识它们；每帧的管线见 plugin.ts。
@@ -68,8 +75,10 @@ export class Strata {
     const theme = createTheme(options.theme)
     this.renderer = new StrataRenderer(container, { theme, locale })
     const c: Core = (this.core = {
+      invalidate: () => this.loop.request(),
       renderer: this.renderer,
       events: new Emitter<StrataEvents>(),
+      passive: new Emitter<StrataEvents>(),
       options,
       hidden: new HiddenLayers(options.hidden),
       expansion: new Expansion(options.expanded, options.childLimit),
@@ -84,8 +93,7 @@ export class Strata {
       secondaryScale: options.secondaryScale !== undefined ? Math.min(1, Math.max(0.2, options.secondaryScale)) : 0.56,
       spread: 1,
       overlay: false,
-      autoFrame: true,
-      pluginFramed: false,
+      framing: 'overview',
       time: 0,
       looks: null,
       disposed: false,
@@ -100,10 +108,12 @@ export class Strata {
     this.renderer.labelMaxWidth = labelWidthOf(c.labels)
     this.plugins = new PluginHost(c, { select: (id) => this.select(id), followTo: (l, r) => followTo(c, l, r), text: (k, v) => this.text(k, v), data: () => this.source })
     const el = this.renderer.gl.domElement
-    this.pointer = new Pointer(el, (x, y, l) => this.renderer.pick(x, y, l), () => c.looks, {
-      hover: (i) => hoverAt(c, i, this.pointer),
-      click: (i) => this.click(i),
+    this.pointer = new Pointer(el, (x, y, l, touch) => this.renderer.pick(x, y, l, touch), () => c.looks, {
+      hover: (i) => { if (!c.overlap) hoverAt(c, i, this.pointer) },
+      drag: (at, touch, looks) => beginNodeDrag(c, at, touch, looks),
+      click: (i, touch) => pickWithOverlap(c, i, touch, this.pointer, (index, at) => this.click(index, at)),
       double: (i) => {
+        if (c.overlap || c.subgraph) return
         const info = nodeInfo(c, i, !!c.active)
         if (info.expanded) this.expand(info.id, false)
         else if (info.folds > 0) this.expand(info.id, true)
@@ -112,10 +122,11 @@ export class Strata {
     this._idleRotate = options.idleRotate ?? true
     this.renderer.rig.idleRotate = this._idleRotate && !this.reducedMotion
     this.renderer.rig.controls.addEventListener('start', () => {
-      c.autoFrame = false
-      c.pluginFramed = false
+      dismissOverlap(c)
+      c.framing = 'manual'
+      c.invalidate()
     })
-    this.loop = new FrameLoop(c, this.plugins)
+    this.loop = new FrameLoop(c, this.plugins, container)
     this.viewTarget = viewTargetOf(c, this, this.plugins.views, (id) => this.selectIndex(indexOf(c, id), 'api', false))
   }
 
@@ -214,6 +225,7 @@ export class Strata {
     this.renderer.labelLimit = labelLimitOf(c.labels)
     this.renderer.labelMaxWidth = labelWidthOf(c.labels)
     if (c.model) c.styler = new Styler(c.model, c.labels)
+    c.invalidate()
   }
 
   /**
@@ -288,14 +300,14 @@ export class Strata {
     return new Promise((resolve) => this.waiters.push(resolve))
   }
 
-  /** Subscribes to a core event. Returns the unsubscribe function. */
-  on<K extends keyof StrataEvents>(event: K, cb: (v: StrataEvents[K]) => void): () => void {
-    return this.core.events.on(event, cb)
+  /** Subscribes to a core event. Passive tick listeners observe draws without requesting them. Returns the unsubscribe function. */
+  on<K extends keyof StrataEvents>(event: K, cb: (v: StrataEvents[K]) => void, opts?: { passive?: boolean }): () => void {
+    return on(this.core, event, cb, opts)
   }
 
   /**
    * Validates the data, drops broken items, lays out and draws the rest. Returns the issues (empty when clean).
-   * When the whole input is unusable (wrong contract `version`: an `error` without `id`, see `isFatal`)
+   * When the whole input is unusable (wrong version or structure: an `error` without `id`, see `isFatal`)
    * nothing changes: the view and `data` stay as they were. An unusable injected layout adds a
    * `'layout-incomplete'` warning and the layout is computed instead.
    *
@@ -311,13 +323,22 @@ export class Strata {
     const t0 = performance.now()
     const { data: normal, issues } = normalize(input, normalizeOptions(c))
     if (issues.some(isFatal)) return issues
+    clearExploration(c)
     const job = ++this.job
     // 新数据顶掉还在后台算的那一次（停掉 worker，不白算）
     if (this.pending) this.background.cancel()
     const collapsed = project(normal)
     const nodes = nodeCount(collapsed)
     const given = injectedLayout(c, collapsed, issues)
-    if (given || !wantsWorker(c, collapsed) || !this.background.available) {
+    const background = !given && wantsWorker(c, collapsed) && this.background.available
+    this.loop.pendingWarmup = null
+    if (!this.source && nodes >= LAYOUT_WORKER_MIN) {
+      const edges = collapsed.layers.reduce((n, l) => n + (l.edges?.length ?? 0), collapsed.links.length)
+      // 同步布局开始前提交编译；后台布局先发给 worker，空闲的第一帧再预热。
+      if (background) this.loop.pendingWarmup = { nodes, edges }
+      else if (!this.loop.paused) this.renderer.warmup(nodes, edges)
+    }
+    if (!background) {
       this.show(input, normal, collapsed, given ?? layoutStrata(collapsed, layoutDefaults(c, collapsed)))
       this.applyQueuedView()
       this.settle({ pending: false, worker: false, nodes, ms: performance.now() - t0 })
@@ -396,6 +417,7 @@ export class Strata {
 
   // 这次 setData 画上了（info 为 null：没画上，出错了）：放开等着的 ready()，发 layout 事件
   private settle(info: LayoutInfo | null) {
+    this.loop.pendingWarmup = null
     this.pending = false
     const waiters = this.waiters.splice(0)
     if (info) {
@@ -416,22 +438,27 @@ export class Strata {
    * positions do not change. Emits `expanded` and `hover(null)`.
    */
   setExpanded(ids: Iterable<string>) {
+    this.changeExpansion(ids, false)
+  }
+
+  private changeExpansion(ids: Iterable<string>, subgraphEdit: boolean) {
     const c = this.core
     if (c.disposed || !c.expansion.set(ids) || !c.expansion.normal) return
+    if (!subgraphEdit) clearExploration(c)
     emit(c, 'expanded', this.expanded)
     // 插件可以接手这次展开（看变化时两版按新的展开状态重新比一遍），这时全景不重建
     if (this.plugins.claimExpand()) {
       c.stale = true
       return
     }
-    this.keepSelected(() => rebuildModel(c))
+    this.keepSelected(() => rebuildModel(c), subgraphEdit)
     if (!c.model) return
     this.renderer.setBase(c.model.renderer)
     c.state.hover = -1
     emit(c, 'hover', null)
     this.plugins.notify('model')
     arrange(c)
-    if (c.autoFrame) this.shot('overview', { duration: 0.6 })
+    if (!subgraphEdit && c.framing === 'overview') this.shot('overview', { duration: 0.6 })
   }
 
   /** Expands one node, or collapses it with `on = false`. */
@@ -449,6 +476,7 @@ export class Strata {
    * Called while a background layout is pending (`layoutInfo.pending`), it is applied once the new data is drawn.
    */
   setView(view: Partial<StrataView>) {
+    clearExploration(this.core)
     if (this.core.disposed) return
     // 后台布局还在算：等新数据画上再恢复（几次合在一起，后来的字段盖前面的）
     if (this.pending) this.queuedView = { ...this.queuedView, ...view }
@@ -470,11 +498,12 @@ export class Strata {
     const c = this.core
     const after = () => this.layers.find((l) => l.id === layer) ?? null
     if (c.disposed || c.hidden.set(layersOf(c), layer, visible) !== 'changed') return after()
+    clearExploration(c)
     const before = c.hero.hero
     c.hero = yieldHero(c.hero, hiddenOf(c))
     arrange(c)
     this.plugins.notify('hidden')
-    if (c.autoFrame) this.shot('overview', { duration: 0.6 })
+    if (c.framing === 'overview') this.shot('overview', { duration: 0.6 })
     emit(c, 'layers', this.layers)
     if (c.hero.hero !== before) emit(c, 'hero', this.hero)
     return after()
@@ -535,6 +564,7 @@ export class Strata {
     if (this.core.disposed) return
     this._idleRotate = !!on
     this.renderer.rig.idleRotate = this.idleRotate
+    this.core.invalidate()
   }
 
   /**
@@ -569,8 +599,12 @@ export class Strata {
   setSpread(s: number) {
     if (this.core.disposed) return
     this.core.spread = s
+    const stacked = this.core.overlay && this.core.framing === 'top'
     this.core.overlay = false
     arrange(this.core)
+    if (stacked) this.shot('overview')
+    else if (this.core.state.scope && this.core.framing === 'plugin') frameExploration(this.core, this.reducedMotion ? 0 : 0.25)
+    this.core.invalidate()
   }
 
   /** Space covered by panels on each side, in CSS pixels (`setInset`). */
@@ -588,6 +622,7 @@ export class Strata {
     const side = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
     this._inset = { top: side(inset.top), right: side(inset.right), bottom: side(inset.bottom), left: side(inset.left) }
     this.renderer.setInset(this._inset)
+    this.core.invalidate()
   }
 
   /** The selected node's id (`select`); `null` when nothing is selected. */
@@ -620,6 +655,7 @@ export class Strata {
     let i = id ? groups.findIndex((g) => g.id === id) : -1
     for (const pick of [swapped, shown, null]) if (id && i < 0) i = groups.findIndex((g) => bare(g) && (!pick || pick.has(g.grouping)))
     this.core.state.group = i
+    this.core.invalidate()
   }
 
   /**
@@ -632,34 +668,210 @@ export class Strata {
     this.selectIndex(indexOf(this.core, id), 'api', true)
   }
 
-  // 选中全景里的第 i 个节点（-1 清掉）。follow：跟随开着时主角跟不跟过去；hit：指针点中的节点（source 'pointer' 时）
-  private selectIndex(i: number, source: SelectSource, follow: boolean, hit = i) {
+  /** The selected or specified panorama node and its projected relations. Null for folded or unavailable nodes. */
+  nodeDetails(id: string | null = this.selected): NodeDetails | null {
+    return this.pending ? null : nodeDetails(this.core, id)
+  }
+
+  /** Temporary neighbourhood or path discovery, independent of path replay. */
+  get exploration(): NodeExploration | null {
+    return this.core.exploration?.result ?? null
+  }
+
+  /** Available type ids and labels for the visible projection. Null is untyped, undefined is containment. */
+  get explorationTypes(): ReadonlyMap<string | null | undefined, string> {
+    const c = this.core, m = c.model
+    const out = new Map<string | null | undefined, string>()
+    if (!m || this.pending || c.active || c.disposed) return out
+    const hidden = hiddenOf(c)
+    m.edgeSpec.forEach((spec, i) => {
+      const { s, t } = m.base.edges[i]
+      if (hidden.has(m.base.nodes[s].layer) || hidden.has(m.base.nodes[t].layer)) return
+      const type = spec ? spec.type ?? null : undefined
+      const label = spec?.label || type || ''
+      // 同类型各边可能有各自的名称，避免拿其中一条边的名称代表整个类型。
+      out.set(type, type && out.has(type) && out.get(type) !== label ? type : label)
+    })
+    return out
+  }
+
+  /** Frames visible nodes within one or two matching edges of the selection. */
+  focusNeighborhood(hops: 1 | 2, filter?: ExplorationFilter): NodeExploration | null {
+    return this.pending || (hops !== 1 && hops !== 2) ? null : explore(this.core, hops, null, filter)
+  }
+
+  /** Frames the shortest matching path and returns up to three alternatives including it. Omit the target to pick it on the canvas.
+   * An empty node list with a target means disconnected; unavailable endpoints return null. */
+  findPath(target: string | null = null, filter?: ExplorationFilter): NodeExploration | null {
+    return this.pending ? null : explore(this.core, null, target, filter)
+  }
+
+  /** Frames a cached route by zero-based index. Invalid indices leave the view unchanged. */
+  selectPath(index: number): NodeExploration | null {
+    return this.pending ? null : selectPath(this.core, index)
+  }
+
+  /** Shows all cached routes together or returns to the active route. Enabling requires at least two routes. */
+  comparePaths(enabled = true): NodeExploration | null {
+    const result = this.exploration
+    if (this.pending || !result || result.pathIndex < 0) return null
+    if (!!result.comparison === enabled) return result
+    return selectPath(this.core, result.pathIndex, { compare: enabled })
+  }
+
+  /** Returns a detached JSON bookmark for the active path or comparison, or null without a result. */
+  savePath(): PathBookmark | null {
+    return this.pending ? null : savePath(this.core)
+  }
+
+  /** Renders the active path or comparison with a legend to a 2560 x 1440 PNG. No path returns null. */
+  async exportPathImage(): Promise<Blob | null> {
+    if (this.pending || !this.exploration?.nodes.length || this.exploration.pathIndex < 0) return null
+    return explorationImage(this.core, this.explorationTypes)
+  }
+
+  /** Restores a bookmark on this graph. Invalid or stale paths leave the current view intact. */
+  restorePath(value: unknown): NodeExploration | null {
+    if (this.pending || !isPathBookmark(value)) return null
     const c = this.core
+    const prepared = preparePath(c, value)
+    if (!prepared) return null
+    this.setView({ selected: value.source, expanded: value.expanded, hidden: value.hidden, focus: null })
+    const { result, routes, index, compare } = prepared
+    c.exploration = { result, routes, restore: rememberCamera(c) }
+    return selectPath(c, index, { compare })
+  }
+
+  /** The current free exploration session, independent of the panorama selection. */
+  get subgraph(): Subgraph | null {
+    return this.core.subgraph?.result ?? null
+  }
+
+  /** Starts with explicit roots, the displayed exploration, the selected node or an empty picker. */
+  startSubgraph(ids?: readonly string[]): Subgraph | null {
+    return this.pending ? null : startSubgraph(this.core, ids)
+  }
+
+  /** Edits membership, selection or framing. Expansion selects the newly added neighbours. */
+  editSubgraph(action: SubgraphEdit): Subgraph | null {
+    const c = this.core
+    if (this.pending || !c.subgraph || !c.model || !action) return null
+    // 添加折叠节点和展开祖先算同一步；撤销时按原投影重建一次。
+    if (typeof action === 'object' && 'toggle' in action && !c.model.index.has(action.toggle)) {
+      const path = locatePath(c, action.toggle)
+      if (!path || hiddenOf(c).has(path.layer)) return null
+      const expanded = [...c.expansion.ids]
+      this.changeExpansion([...expanded, ...path.ancestors], true)
+      return editSubgraph(c, action, expanded)
+    }
+    if (action === 'undo') {
+      const expanded = c.subgraph.history.at(-1)?.expanded
+      if (expanded) this.changeExpansion(expanded, true)
+    }
+    return editSubgraph(c, action)
+  }
+
+  /** A detached JSON snapshot of the working subgraph, or null when empty. */
+  saveSubgraph(): SubgraphBookmark | null {
+    return saveSubgraph(this.core)
+  }
+
+  /** Exports a layered 2560 x 1440 PNG. Use free to print the edited plane. Returns null when empty. */
+  async exportSubgraphImage(options: SubgraphImageOptions = {}): Promise<Blob | null> {
+    return this.pending || !this.subgraph?.nodes.length ? null : explorationImage(this.core, undefined, options)
+  }
+
+  /** Restores an isolated subgraph. Invalid or stale bookmarks leave the current view intact. */
+  restoreSubgraph(value: unknown): Subgraph | null {
+    if (this.pending || !validSubgraph(this.core, value)) return null
+    this.setView({ hidden: value.hidden, expanded: value.expanded })
+    return startSubgraph(this.core, [], value)
+  }
+
+  /** Leaves local exploration and restores the camera without changing the selection. */
+  clearExploration() {
+    clearExploration(this.core, this.core.reducedMotion ? 0 : 0.45)
+  }
+
+  /** Fuzzy search by name, id, layer, group and parent in the panorama. Includes hidden and folded nodes. */
+  searchNodes(query: string, options?: NodeSearchOptions): NodeMatch[] {
+    return this.pending ? [] : searchNodes(this.core, query, options)
+  }
+
+  /**
+   * Reveals and selects a panorama node, centring the camera on it. Returns a one-shot restore function,
+   * or null for unknown/unavailable nodes, a pending layout or a plugin mode. Does not change hero home.
+   */
+  locateNode(id: string): (() => void) | null {
+    const c = this.core
+    const path = !this.pending && locatePath(c, id)
+    if (!path || !c.model) return null
+    clearExploration(c)
+    const job = this.job
+    const restoreCamera = rememberCamera(c)
+    const { selected, heroMix, hidden } = readView(c, {})
+    const expanded = [...c.expansion.ids]
+    const duration = c.reducedMotion ? 0 : 0.55
+    // 先换可见层与展开状态，再按目标高度和比例取景，避免过渡结束时偏离节点。
+    c.framing = 'manual'
+    if (c.state.hover >= 0) hoverAt(c, -1, this.pointer)
+    this.setLayerVisible(c.model.data.layers[path.layer].id, true)
+    if (path.ancestors.length) this.setExpanded([...expanded, ...path.ancestors])
+    const index = c.model.index.get(id)
+    const p = c.model.layout.nodes.get(id)
+    if (index === undefined || !p) return null
+    switchTo(c, path.layer, 'none')
+    const target = worldPoints([{ layer: path.layer, x: p.x, z: p.z }], c.renderer)
+    c.renderer.rig.fit(target, { elevation: 0.72, margin: 2.6, duration })
+    this.selectIndex(index, 'api', false)
+    let done = false
+    return () => {
+      if (done || c.disposed || c.active || this.job !== job) return
+      done = true
+      c.framing = 'manual'
+      this.setView({ hidden, expanded, heroMix, selected })
+      restoreCamera(duration)
+    }
+  }
+
+  // 选中全景里的第 i 个节点（-1 清掉）。follow：跟随开着时主角跟不跟过去；hit：指针点中的节点（source 'pointer' 时）
+  private selectIndex(i: number, source: SelectSource, follow: boolean, hit = i, at: PointerPosition = this.pointer) {
+    const c = this.core
+    clearExploration(c)
     c.state.selected = i
     if (follow && i >= 0 && c.model) followTo(c, c.model.base.nodes[i].layer, 'overview')
-    const pointer = source === 'pointer' ? this.pointerAt(hit >= 0 && c.model ? c.model.base.nodes[hit].id : null) : null
+    const pointer = source === 'pointer' ? { x: at.x, y: at.y, hit: hit >= 0 && c.model ? c.model.base.nodes[hit].id : null } : null
     emit(c, 'select', { node: i >= 0 && c.model ? nodeInfo(c, i, false) : null, source, pointer })
   }
 
-  private pointerAt(hit: string | null) {
-    return { x: this.pointer.x, y: this.pointer.y, hit }
-  }
-
   // 点了一下：接管的模式自己处理；全景里再点一次选中的节点是放开，跟随开着时点中的那层换上来当主角
-  private click(i: number) {
+  private click(i: number, at: PointerPosition) {
     const c = this.core
-    if (!c.active) return this.selectIndex(i === c.state.selected ? -1 : i, 'pointer', true, i)
+    if (c.subgraph && c.model) {
+      const scope = c.state.scope!
+      if (i >= 0 && (scope.rank[i] > 0 || (scope.picking && scope.rank[i] === 0))) this.editSubgraph({ toggle: c.model.base.nodes[i].id })
+      return
+    }
+    const query = c.exploration?.result
+    if (!c.active && c.model && i >= 0 && query?.hops === null && !query.nodes.length) {
+      this.findPath(c.model.base.nodes[i].id, query.filter)
+      return
+    }
+    if (!c.active) return this.selectIndex(i === c.state.selected ? -1 : i, 'pointer', true, i, at)
     c.active.mode.select?.(i)
     const node = i >= 0 ? nodeInfo(c, i, true) : null
-    emit(c, 'select', { node, source: 'pointer', pointer: this.pointerAt(node?.id ?? null) })
+    emit(c, 'select', { node, source: 'pointer', pointer: { x: at.x, y: at.y, hit: node?.id ?? null } })
   }
 
   // 重建模型的前后，选中按 id 接上（下标会变）
-  private keepSelected(rebuild: () => void) {
+  private keepSelected(rebuild: () => void, subgraphEdit = false) {
     const c = this.core
     const id = c.state.selected >= 0 ? c.model?.base.nodes[c.state.selected]?.id : undefined
     rebuild()
     c.state.selected = indexOf(c, id)
+    const query = c.exploration?.result
+    if (query) explore(c, query.hops, query.target, query.filter, true)
+    if (c.subgraph && !subgraphEdit) updateSubgraph(c, c.subgraph.result)
   }
 
   /**
@@ -669,22 +881,28 @@ export class Strata {
    */
   shot(name: ShotName, opts: ShotOptions = {}) {
     if (this.core.disposed) return
-    const duration = opts.duration ?? 1.3
-    if (name !== 'layer') return camera(this.core, name, duration)
-    const i = layerIndex(this.core, opts.layer)
-    if (i >= 0) camera(this.core, 'layer', duration, i)
+    const i = name === 'layer' ? layerIndex(this.core, opts.layer) : undefined
+    if (i === -1) return
+    clearExploration(this.core)
+    dismissOverlap(this.core)
+    camera(this.core, name, opts.duration ?? 1.3, i)
   }
 
   /** Stops the loop, frees GPU resources and removes the canvas. Safe to call more than once; afterwards every other method is a no-op. */
   dispose() {
     if (this.core.disposed) return
     this.core.disposed = true
+    this.core.exploration = undefined
+    this.core.subgraph = undefined
+    this.core.state.scope = undefined
+    dismissOverlap(this.core)
     this.background.cancel()
     this.settle(null)
     this.loop.stop()
     this.pointer.detach()
     this.plugins.dispose()
     this.core.events.clear()
+    this.core.passive.clear()
     this.renderer.dispose()
   }
 }

@@ -160,6 +160,7 @@ So you can write mappings at field level and let the weight follow:
 Details of a rolled-up relation:
 
 - its id is `` `${drawnSource}|${type ?? ''}|${drawnTarget}` ``, and `members` lists the ids of the original relations;
+- a direct relation with that id and the same endpoints and type joins the roll-up. Its weight counts once, its id appears in `members`, and its label takes precedence. Direct parallel relations with other ids stay separate;
 - `primary` is set if any member was primary;
 - `attrs` are **not** carried over: they belong to the individual relations, and merging them would be guesswork. The rolled-up relation has no `attrs`; read the originals through `members` (in `normalize(data).data.relations`), or expand the node to draw them. Version comparison of a collapsed table therefore reports changed `attrs` only once the table is expanded.
 
@@ -177,7 +178,7 @@ Foreign keys between tables do not influence positions. That way a relation in t
 
 ## Validation
 
-`validate(data, { locale })` returns a list of `DataIssue`. It never throws. `setData` and `normalize` run it too and return the same list.
+`validate(data, { locale })` accepts parsed JSON (`unknown`) or `StrataData` and returns a list of `DataIssue`. Handle JSON syntax errors at the `JSON.parse` call. `setData` and `normalize` run validation too and return the same list.
 
 ```ts
 interface DataIssue {
@@ -188,11 +189,12 @@ interface DataIssue {
 }
 ```
 
-`error` means something cannot be used: with an `id`, that item is dropped; without one (`version`), the whole input is unusable. `warning` means the item is used but is probably a mistake. The table lists exactly what `normalize` (and therefore `setData`) does with each case.
+`error` means something cannot be used: with an `id`, that item is dropped; without one (`version` or `invalid-shape`), the whole input is unusable. `warning` means the item is used but is probably a mistake. The table lists exactly what `normalize` (and therefore `setData`) does with each case.
 
 | `code` | Level | When | What happens |
 |---|---|---|---|
 | `version` | error | `version` is not `2`. | The whole input is unusable: `normalize` returns an empty graph and `setData` draws nothing, keeps the previous data and returns the issues. No `id` (`isFatal(issue)` is `true`). |
+| `invalid-shape` | error | Missing `layers`, `nodes` or `relations` array, or a structural error in an item, grouping, identifier, etc. | Fatal, as for `version`. The message locates the first error, e.g. `nodes[0].layer`. Empty arrays are valid. See below for labels and numeric ranges. |
 | `duplicate-grouping` | warning | Two groupings share an id. | The later one is ignored. |
 | `duplicate-group` | warning | Two groups in one grouping share an id. | The later one is ignored. `id` is the group id. |
 | `duplicate-layer` | error | Two layers share an id. | The later one is dropped. |

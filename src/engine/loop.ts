@@ -1,13 +1,16 @@
-// 每帧的循环：排下一帧、算 dt、画布尺寸变了重新取景、走插件宿主的管线、交给渲染器画。
-// WebGL 上下文丢了就停下，还回来再接上。画布不在视口里（滚出去了、容器 display:none）也停下，回来再接上：
-// 停着时 API 照样改状态，回来的第一帧按最新的状态画。没有 IntersectionObserver 的环境一直跑。
+// 静止时不排帧。状态变化、镜头、容器尺寸和插件都走同一个唤醒入口；
+// 不可见或上下文丢失时只改状态，恢复后按最新状态画。
 
 import { emit, type Core } from './core.js'
+import { frameExploration } from './explore.js'
 import type { PluginHost } from './plugins.js'
-import { camera } from './shots.js'
+import { camera, isAutoShot } from './shots.js'
 
 export class FrameLoop {
-  private raf = 0
+  /** 仅首张大图的后台布局期间有效，换图、布局结束或销毁即作废。 */
+  pendingWarmup: { nodes: number; edges: number } | null = null
+  private raf: number | null = null
+  private timer?: ReturnType<typeof setTimeout>
   private last = 0
   private aspect = 0
   private fitHeight = 1
@@ -16,10 +19,13 @@ export class FrameLoop {
   /** 画布和视口相交（没有 IntersectionObserver 时一直当它看得见） */
   private visible = true
   private readonly observer: IntersectionObserver | null = null
+  private readonly size?: ResizeObserver
+  private pixel?: MediaQueryList
 
   constructor(
     private readonly c: Core,
     private readonly host: PluginHost,
+    container: HTMLElement,
   ) {
     const el = c.renderer.gl.domElement
     el.addEventListener('webglcontextlost', this.onLost)
@@ -28,7 +34,13 @@ export class FrameLoop {
       this.observer = new IntersectionObserver(this.onIntersect)
       this.observer.observe(el)
     }
-    this.raf = requestAnimationFrame(this.tick)
+    if (typeof ResizeObserver === 'function') {
+      this.size = new ResizeObserver(this.request)
+      this.size.observe(container)
+    }
+    globalThis.addEventListener?.('resize', this.request)
+    c.renderer.rig.controls.addEventListener('change', this.request)
+    this.watchPixel()
   }
 
   /** 循环停着吗（销毁了、上下文丢了、画布看不见） */
@@ -36,34 +48,68 @@ export class FrameLoop {
     return this.c.disposed || this.lost || !this.visible
   }
 
-  /** 从停着接上：dt 从缺省算起，不会把停着的那段时间一下补上 */
-  private resume() {
-    cancelAnimationFrame(this.raf)
-    this.last = 0
+  private watchPixel = () => {
+    this.pixel = globalThis.matchMedia?.(`(resolution: ${globalThis.devicePixelRatio}dppx)`)
+    this.pixel?.addEventListener?.('change', this.watchPixel, { once: true })
+    this.request()
+  }
+
+  request = () => {
+    if (this.paused || this.raf !== null) return
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
     this.raf = requestAnimationFrame(this.tick)
+  }
+
+  private cancel() {
+    if (this.raf !== null) cancelAnimationFrame(this.raf)
+    clearTimeout(this.timer)
+    this.raf = null
+    this.last = 0
   }
 
   private tick = (now: number) => {
     const c = this.c
-    // 销毁了、上下文丢了、看不见了：不再排下一帧（onRestored / onIntersect 重新起）
+    this.raf = null
     if (this.paused) return
-    this.raf = requestAnimationFrame(this.tick)
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0.016
     this.last = now
     c.renderer.resize()
-    // 取景的宽高比、没被挡住的高度比例变了（画布尺寸、setInset）：还停在总览就重新取景
+    if (this.pendingWarmup) {
+      const { nodes, edges } = this.pendingWarmup
+      this.pendingWarmup = null
+      c.renderer.warmup(nodes, edges)
+    }
+    // 转屏、面板开合：只调整自动机位，不抢用户或插件摆好的镜头。
     const { fitAspect, fitHeight } = c.renderer.rig
     if (Math.abs(fitAspect - this.aspect) > 1e-3 || Math.abs(fitHeight - this.fitHeight) > 1e-3) {
       this.aspect = fitAspect
       this.fitHeight = fitHeight
-      if (c.autoFrame) camera(c, 'overview', 0)
+      if (isAutoShot(c.framing) && (c.model || c.active)) camera(c, c.framing, 0)
+      else if (c.framing === 'plugin' && c.state.scope) frameExploration(c, 0)
     }
     c.time += dt
     const looks = this.host.frame(dt)
-    if (!looks) return
-    c.looks = looks
-    c.renderer.frame(looks, dt, c.time)
-    emit(c, 'tick', c.time)
+    if (looks) {
+      c.looks = looks
+      const moving = c.renderer.frame(looks, dt, c.time)
+      emit(c, 'tick', c.time)
+      c.passive.emit('tick', c.time)
+      if (moving || c.events.has('tick')) this.request()
+    }
+    if (this.paused) return
+    if (this.host.needsFrame()) this.request()
+    if (this.raf !== null) return
+    // 轨道交互后的等待期只留一个定时器。静止时间不计入下一次动画。
+    const rig = c.renderer.rig
+    if (looks && !looks.flat && rig.idleRotate) {
+      const delay = rig.rotateDelay
+      if (!delay) return this.request()
+      this.timer = setTimeout(this.request, delay)
+    }
+    this.last = 0
   }
 
   /** 画布进出视口：出去了停掉循环，回来了接上（上下文丢着时等 onRestored） */
@@ -71,8 +117,8 @@ export class FrameLoop {
     const entry = entries[entries.length - 1]
     if (!entry || entry.isIntersecting === this.visible) return
     this.visible = entry.isIntersecting
-    if (!this.visible) cancelAnimationFrame(this.raf)
-    else if (!this.paused) this.resume()
+    if (!this.visible) this.cancel()
+    else this.request()
   }
 
   /** 上下文丢了：停掉循环，告诉外面。three.js 自己会 preventDefault，浏览器才会还回来 */
@@ -80,7 +126,7 @@ export class FrameLoop {
     e.preventDefault()
     if (this.c.disposed || this.lost) return
     this.lost = true
-    cancelAnimationFrame(this.raf)
+    this.cancel()
     emit(this.c, 'contextlost', null)
   }
 
@@ -89,15 +135,18 @@ export class FrameLoop {
     if (this.c.disposed || !this.lost) return
     this.lost = false
     this.c.renderer.restore()
-    // 看不见时先不起，等画布回到视口
-    if (this.visible) this.resume()
     emit(this.c, 'contextrestored', null)
   }
 
   /** 停下，摘掉监听：渲染器销毁时会主动丢掉上下文，先摘掉就不会发 contextlost */
   stop() {
-    cancelAnimationFrame(this.raf)
+    this.pendingWarmup = null
+    this.cancel()
     this.observer?.disconnect()
+    this.size?.disconnect()
+    globalThis.removeEventListener?.('resize', this.request)
+    this.pixel?.removeEventListener?.('change', this.watchPixel)
+    this.c.renderer.rig.controls.removeEventListener?.('change', this.request)
     const el = this.c.renderer.gl.domElement
     el.removeEventListener('webglcontextlost', this.onLost)
     el.removeEventListener('webglcontextrestored', this.onRestored)

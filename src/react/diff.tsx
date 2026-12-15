@@ -81,11 +81,11 @@ export function DiffPanel(props: DiffPanelProps) {
     if (!api || !strata) return
     let last = 0
     return strata.on('tick', (now) => {
-      if (now - last < every) return
+      if (api.playing && now - last < every) return
       last = now
       const v = api.view
       if (v) setSt((s) => (s.t === v.t && s.playing === api.playing ? s : { ...s, t: v.t, playing: api.playing }))
-    })
+    }, { passive: true })
   }, [api, strata, every])
 
   const diff = props.current !== undefined ? props.current : entered.api === api ? entered.diff : null

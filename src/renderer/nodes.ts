@@ -1,6 +1,6 @@
-import { type BufferGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial } from 'three'
+import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
-import { uploadFirst } from './upload.js'
+import { dynamic, write } from './upload.js'
 import type { Fog } from './fog.js'
 import type { Ink } from './ink.js'
 import type { BaseNode, NodeLook, NodeShape } from '../types.js'
@@ -25,6 +25,21 @@ export function shrink(layerScale: number): number {
 const EXTENT = 1.75
 /** 再小也留这么多像素，远处的节点不至于闪没 */
 const MIN_PX = 1.0
+const INK_SIZE = 0.18
+const INK_MIN_EXTRA = 0.7
+
+/** 节点在最近一帧的屏幕投影，标签和指针共享；depth 为 0 表示未绘制。 */
+export interface ScreenPoint {
+  x: number
+  y: number
+  radius: number
+  depth: number
+}
+
+/** 与顶点着色器的最小半径和亮色补偿一致，单位是 CSS 像素。 */
+export function screenRadius(px: number, light: boolean) {
+  return light ? Math.max(MIN_PX + INK_MIN_EXTRA, px * (1 + INK_SIZE)) : Math.max(MIN_PX, px)
+}
 
 const vertex = /* glsl */ `
   attribute vec3 iCenter;
@@ -41,9 +56,9 @@ const vertex = /* glsl */ `
     vec4 mv = viewMatrix * vec4(iCenter, 1.0);
     vDepth = -mv.z;
     // 暗底上的节点外面有一圈光，看着比实际大；纸上没有，画大一点补回来
-    float size = iSize * (1.0 + 0.14 * uInk);
+    float size = iSize * (1.0 + ${INK_SIZE} * uInk);
     float px = size * projectionMatrix[1][1] / max(vDepth, 0.001) * uViewHeight * 0.5;
-    float k = iSize > 0.0 ? max(1.0, ${MIN_PX.toFixed(1)} / max(px, 1e-4)) : 0.0;
+    float k = iSize > 0.0 ? max(1.0, (${MIN_PX.toFixed(1)} + ${INK_MIN_EXTRA} * uInk) / max(px, 1e-4)) : 0.0;
     mv.xy += position.xy * size * k * ${EXTENT.toFixed(2)};
     vUv = position.xy * ${EXTENT.toFixed(2)};
     vColor = iColor;
@@ -92,21 +107,24 @@ const fragment = /* glsl */ `
     }
     float fog = smoothstep(uFogNear, uFogFar, vDepth);
     if (uInk > 0.5) {
-      // 纸上着墨：一个平的色点，边上略深一圈。亮度当“存在感”用：不到 1 的淡进纸里，超过 1 的（被点亮）墨更重
-      float p = clamp(vParams.x, 0.0, 1.0);
+      // 同色渐变刻出向光面。白边隔开相交的线，小到几个像素时只保留色芯。
       float over = clamp(vParams.x - 1.0, 0.0, 1.0);
-      // 平涂的色点，外沿一圈深一档的细边：浅底上靠它把形状立住（暗底上是靠光）
-      float line = smoothstep(-0.26 - aa, -0.26 + aa, d);
-      vec3 ink = vColor * (1.0 - 0.3 * line) * (1.0 - 0.35 * over);
-      c = mix(uPaper, ink, p);
+      float al = 1.0 - pow(1.0 - clamp(vParams.y * vParams.x, 0.0, 1.0), 2.45);
+      float light = clamp(0.4 + p.y - p.x, 0.0, 1.0);
+      vec3 ink = vColor * (0.7 + light * 0.45 - 0.3 * over);
+      float edge = min(0.26, aa * 1.55);
+      float outline = 1.0 - smoothstep(edge - aa, edge + aa, d);
+      float coverage = mix(outline, core, smoothstep(0.15, 0.45, aa));
       if (shape == 3) {
-        // 扁板（表）：浅底深边
         float border = 1.0 - smoothstep(aa, aa * 2.0 + 0.07, abs(d + 0.14));
-        c = mix(uPaper, vColor * (1.0 - 0.5 * over), (0.2 + 0.8 * border) * p);
+        ink = mix(uPaper, ink, 0.3 + 0.7 * border);
       }
-      if (vParams.z > 0.5) c = vColor;
-      // 柔边在纸上是一圈脏：收窄
-      a = (vParams.z > 0.5 ? a : core * vParams.y);
+      c = mix(uPaper, ink, core / max(coverage, 0.001));
+      if (vParams.z > 0.5) {
+        c = vColor;
+      } else {
+        a = coverage * al;
+      }
       gl_FragColor = vec4(mix(c, uPaper, fog * 0.6), a);
       return;
     }
@@ -116,13 +134,13 @@ const fragment = /* glsl */ `
 
 export class Nodes {
   readonly mesh: Mesh
-  private center: InstancedBufferAttribute
-  private color: InstancedBufferAttribute
-  private params: InstancedBufferAttribute
-  private size: InstancedBufferAttribute
+  private center: BufferAttribute
+  private color: BufferAttribute
+  private params: BufferAttribute
+  private size: BufferAttribute
   private capacity = 0
   private material: ShaderMaterial
-  private geo = new InstancedBufferGeometry()
+  private geo = new BufferGeometry()
 
   /** fog：渲染器那一份雾，材质直接挂它的 uniform */
   constructor(fog: Fog, ink: Ink) {
@@ -133,11 +151,8 @@ export class Nodes {
       transparent: true,
       depthWrite: false,
     })
-    const quad = new PlaneGeometry(2, 2)
-    this.geo.setAttribute('position', quad.getAttribute('position'))
-    this.geo.setIndex(quad.getIndex())
     this.center = this.color = this.params = this.size = undefined as never
-    this.mesh = new Mesh(this.geo as unknown as BufferGeometry, this.material)
+    this.mesh = new Mesh(this.geo, this.material)
     this.mesh.frustumCulled = false
     this.mesh.renderOrder = 3
     this.ensure(256)
@@ -146,9 +161,18 @@ export class Nodes {
   private ensure(n: number) {
     if (n <= this.capacity) return
     const cap = Math.max(n, this.capacity * 2)
-    // 换实例缓冲之前让渲染器放掉旧的 GL 缓冲
+    // 小四边形合成一批，避免驱动为每个点单独启动一个四顶点实例。
     if (this.capacity > 0) this.geo.dispose()
-    const mk = (size: number) => new InstancedBufferAttribute(new Float32Array(cap * size), size).setUsage(DynamicDrawUsage)
+    const positions = new Float32Array(cap * 12)
+    const indices = cap * 4 < 65536 ? new Uint16Array(cap * 6) : new Uint32Array(cap * 6)
+    for (let i = 0; i < cap; i++) {
+      const k = i * 4
+      positions.set([-1, 1, 0, 1, 1, 0, -1, -1, 0, 1, -1, 0], i * 12)
+      indices.set([k, k + 2, k + 1, k + 2, k + 3, k + 1], i * 6)
+    }
+    this.geo.setAttribute('position', new BufferAttribute(positions, 3))
+    this.geo.setIndex(new BufferAttribute(indices, 1))
+    const mk = (size: number) => dynamic(new BufferAttribute(new Float32Array(cap * 4 * size), size))
     this.center = mk(3)
     this.color = mk(3)
     this.params = mk(4)
@@ -162,24 +186,26 @@ export class Nodes {
 
   build(base: BaseNode[]) {
     this.ensure(base.length)
-    this.geo.instanceCount = base.length
+    this.geo.setDrawRange(0, base.length * 6)
   }
 
   /** world：节点的世界坐标（由渲染器按层高算好），每个节点 3 个数；viewHeight：画布高（CSS 像素） */
   update(base: BaseNode[], looks: NodeLook[], world: Float32Array, viewHeight: number, layerScales: number[]) {
     this.material.uniforms.uViewHeight.value = viewHeight
+    let count = 0
     for (let i = 0; i < base.length; i++) {
       const n = base[i]
       const l = looks[i]
-      const on = !!l && l.visible
-      this.center.setXYZ(i, world[i * 3], world[i * 3 + 1], world[i * 3 + 2])
-      this.size.setX(i, on ? n.r * Math.max(l.scale, 0) * SIZE[n.mag] * shrink(layerScales[l.layer] ?? 1) : 0)
-      if (!l) continue
+      if (!l?.visible || l.alpha <= 0 || l.scale <= 0) continue
+      const size = n.r * l.scale * SIZE[n.mag] * shrink(layerScales[l.layer] ?? 1)
       const c = rgb(l.color)
-      this.color.setXYZ(i, c[0], c[1], c[2])
-      this.params.setXYZW(i, l.intensity, l.alpha, l.ghost ? 1 : 0, SHAPE[n.shape])
+      write(this.center, count, world[i * 3], world[i * 3 + 1], world[i * 3 + 2], 0, 4)
+      write(this.size, count, size, 0, 0, 0, 4)
+      write(this.color, count, c[0], c[1], c[2], 0, 4)
+      write(this.params, count, l.intensity, l.alpha, l.ghost ? 1 : 0, SHAPE[n.shape], 4)
+      count += 4
     }
-    for (const attr of [this.center, this.color, this.params, this.size]) uploadFirst(attr, base.length)
+    this.geo.setDrawRange(0, count / 4 * 6)
   }
 
   dispose() {

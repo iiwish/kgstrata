@@ -24,7 +24,7 @@ export interface AuditOptions {
   joinTypes?: readonly string[]
   /** Longest join path that still counts, in joins. Default 3; `0` only accepts both ends on the same node. */
   maxHops?: number
-  /** Paths kept per upper relation: only those with the fewest joins, at most this many of them. Default 3. */
+  /** Paths kept per upper relation: only those with the fewest joins, at most this many of them. Defaults to 3 if omitted or non-finite. */
   maxPaths?: number
   /** Let paths pass through lower nodes that nothing in the upper layer maps onto (dimension tables and the like). Default `false`: such nodes would join unrelated tables and hide gaps. */
   throughUnmapped?: boolean
@@ -103,7 +103,7 @@ export function auditMappings(data: StrataData, opts: AuditOptions = {}): Mappin
   const locale = opts.locale ?? DEFAULT_LOCALE
   const joinTypes = new Set(opts.joinTypes ?? ['fk'])
   const maxHops = Math.max(0, Math.floor(opts.maxHops ?? 3))
-  const maxPaths = Math.max(1, Math.floor(opts.maxPaths ?? 3))
+  const maxPaths = opts.maxPaths !== undefined && Number.isFinite(opts.maxPaths) ? Math.max(1, Math.floor(opts.maxPaths)) : 3
   const throughUnmapped = opts.throughUnmapped ?? false
   const resolved = project(normalize(data, { locale }).data, [])
   const ids = resolved.layers.map((l) => l.id)
@@ -209,14 +209,19 @@ function pairOf(layerOf: Map<string, number>, a: string, b: string, u: number, d
   return (la === u && lb === d) || (la === d && lb === u)
 }
 
-// 一层里最多列这么多条同样跳数的路径再排序：外键很密时不至于一下展开成几万条
-const PER_LEVEL = 2000
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+const comparePaths = (a: JoinPath, b: JoinPath) =>
+  b.weight - a.weight || cmp(a.nodes.join('\n'), b.nodes.join('\n')) || cmp(a.joins.join('\n'), b.joins.join('\n'))
 
-/**
- * 从 from 的任一节点到 to 的任一节点、不超过 maxHops 跳的简单路径里，跳数最少的那一档，按分量取前 maxPaths 条。
- * bridge：中间的节点能不能走。先从 to 那边做一次广搜（只走能当桥的节点）得到每个节点离终点的距离，
- * 深搜时剪掉怎么走都超的分支；按跳数一层层找，找到的第一层就是答案。
- */
+/** 按排名插入，只保留前 limit 条，不按输入顺序截断候选。 */
+function keepBest(paths: JoinPath[], candidate: JoinPath, limit: number) {
+  let at = paths.length
+  while (at > 0 && comparePaths(candidate, paths[at - 1]) < 0) at--
+  if (at >= limit) return
+  paths.splice(at, 0, candidate)
+  if (paths.length > limit) paths.pop()
+}
+
 function shortestPaths(
   adj: Adjacency,
   from: Map<string, number>,
@@ -225,16 +230,15 @@ function shortestPaths(
   maxPaths: number,
   bridge: (n: string) => boolean,
 ): JoinPath[] {
+  // 从全部终点反向广搜，首次碰到起点时，这一层的所有起点都能走出最短路径。
   const dist = new Map<string, number>()
   let frontier = [...to.keys()]
   for (const n of frontier) dist.set(n, 0)
-  for (let h = 1; h <= maxHops && frontier.length; h++) {
+  for (let h = 1; h <= maxHops && frontier.length && !frontier.some((n) => from.has(n)); h++) {
     const next: string[] = []
     for (const n of frontier) {
-      // 从终点往回走：除了终点自己，经过的节点都得能当桥（起点也算：到这里就停，广搜再往外扩也没用）
-      if (dist.get(n)! > 0 && !bridge(n)) continue
       for (const { to: m } of adj.get(n) ?? []) {
-        if (dist.has(m)) continue
+        if (dist.has(m) || (!from.has(m) && !bridge(m))) continue
         dist.set(m, h)
         next.push(m)
       }
@@ -242,41 +246,30 @@ function shortestPaths(
     frontier = next
   }
 
-  const out: JoinPath[] = []
-  const starts = [...from.keys()].sort()
-  for (let hops = 0; hops <= maxHops && !out.length; hops++) {
-    const level: JoinPath[] = []
-    const nodes: string[] = []
-    const joins: string[] = []
-    const onPath = new Set<string>()
-    const walk = (n: string) => {
-      if (level.length >= PER_LEVEL) return
-      const left = hops - joins.length
-      if ((dist.get(n) ?? Infinity) > left) return
-      // 只要“从最后一个起点出发、到第一个终点为止”的路径：中途经过另一个起点或者已经到了终点的，有更短的那条
-      if (joins.length > 0 && from.has(n)) return
-      if (left > 0 && to.has(n)) return
-      if (joins.length > 0 && left > 0 && !bridge(n)) return
-      nodes.push(n)
-      onPath.add(n)
-      if (left === 0) {
-        if (to.has(n)) level.push({ hops, nodes: [...nodes], joins: [...joins], weight: from.get(nodes[0])! + to.get(n)! })
-      } else {
-        for (const { to: m, edge } of adj.get(n) ?? []) {
-          if (onPath.has(m)) continue
-          joins.push(edge.id)
-          walk(m)
-          joins.pop()
-        }
+  // 只沿距离减一的边走，没有环。同一前缀下起点权重固定、后缀排序不变，
+  // 所以每个节点只需要前 maxPaths 条后缀，即使并列路径数呈指数增长。
+  const memo = new Map<string, JoinPath[]>()
+  const suffixes = (n: string): JoinPath[] => {
+    const hit = memo.get(n)
+    if (hit) return hit
+    const hops = dist.get(n)!
+    if (hops === 0) return [{ hops, nodes: [n], joins: [], weight: to.get(n)! }]
+    const best: JoinPath[] = []
+    for (const { to: m, edge } of adj.get(n) ?? []) {
+      if (dist.get(m) !== hops - 1) continue
+      for (const tail of suffixes(m)) {
+        keepBest(best, { hops, nodes: [n, ...tail.nodes], joins: [edge.id, ...tail.joins], weight: tail.weight }, maxPaths)
       }
-      nodes.pop()
-      onPath.delete(n)
     }
-    for (const s of starts) walk(s)
-    level.sort((a, b) => b.weight - a.weight || cmp(a.nodes.join('\n'), b.nodes.join('\n')) || cmp(a.joins.join('\n'), b.joins.join('\n')))
-    out.push(...level.slice(0, maxPaths))
+    memo.set(n, best)
+    return best
   }
-  return out
-}
 
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+  const paths: JoinPath[] = []
+  for (const start of frontier) {
+    const weight = from.get(start)
+    if (weight === undefined) continue
+    for (const tail of suffixes(start)) keepBest(paths, { ...tail, weight: weight + tail.weight }, maxPaths)
+  }
+  return paths
+}

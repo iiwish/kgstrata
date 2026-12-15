@@ -12,7 +12,7 @@ This page records the design rules behind kgstrata: what it is meant to answer, 
 2. **Is the structure consistent?** Can a relation in the ontology be walked in the physical layer? Does a foreign key in the physical layer have a matching relation in the ontology?
 3. **How do I follow it?** Which join path corresponds to a path in the ontology; which concepts are affected when a table changes.
 
-The current version answers the first. The second can only be checked by eye with the "stack" view; the third has a simple path replay.
+Aligned layers show where concepts land. Mapping audits check which ontology relations can be followed through joins. Search, neighbourhoods and filtered path comparisons let users trace connections and build annotated subgraphs without changing the original layout.
 
 ## Core idea: vertical alignment
 
@@ -117,7 +117,7 @@ Sizes are **relative to the hero**, not to each layer itself. Layers differ in s
 
 When the weights change continuously (`setHeroMix`), each layer's size and brightness are interpolated between "supporting" and "full" by its weight, and the gaps are recomputed.
 
-The camera frames with the real perspective projection (`CameraRig.frame`), not with a bounding sphere: for a stack that is big at one end and small at the other, a bounding sphere misjudges the distance.
+The overview (`CameraRig.frame`) fits the full projected rim of each visible plate. One pass over their target heights and radii gives the distance and target height that satisfy the four edges of the available view. The orbit target sits on the shared axis, so rotating keeps the plates in frame. The top view uses the shorter available dimension. Changing panel insets alone updates the projection without resizing the WebGL drawing buffer.
 
 **The layout anchor and the hero are different things.** The anchor is the graph the others are aligned to: by default the one with the most mappings to other graphs (with metrics / ontology / tables, the ontology), or set with `anchor`. If no hero is given, the hero is the anchor. Nodes in a middle layer belong to a block above and a block below; pointing at one shows both.
 
@@ -138,7 +138,7 @@ The visuals are checked against a reference image (a panorama screenshot of the 
 
 | Element | How it is drawn |
 |---|---|
-| Ground | An even dot grid covering the plate: equally spaced square dots on concentric rings, one blue-violet colour, larger near the camera. No outline; the two outer rings are slightly brighter so the edge is made of dots. Underneath, a very faint wash of the domain colours |
+| Ground | Concentric rings of dots over a faint wash of domain colours. Dark mode uses brighter dots on the two outer rings to define the edge. Light mode uses a translucent plate with a fine rim and soft, round dots |
 | Nodes | A softly glowing bead: saturated domain colour, slightly brighter core, a small faint halo. Smaller than you would expect; the picture needs empty space |
 | Relations in a layer | Thin arcs, taking each end node's colour and blending in the middle. Longer arcs rise higher, up to a limit |
 | Mapping lines | Hairline straight lines, one step thinner and fainter than in-layer arcs |
@@ -172,6 +172,18 @@ What to keep:
 
 ## Modules
 
+On the first large graph (at least 300 top-level nodes), the renderer submits shader compilation before synchronous layout or during the first visible frame while the Worker is busy. It uses the scene's offscreen target and the labels' screen target without drawing, polling for completion or delaying `ready()` for the GPU. Dark themes also prepare bloom. Compatible blur levels share one program with per-level offsets, weights and sample counts; other versions of three.js use their native blur materials.
+
+The primary layer uses d3-force. At 192 nodes and above, repulsion and collision reuse one quadtree workspace per simulation. Repulsion indexes positions; collision rebuilds the tree for predicted positions. The traversal and random source match d3-force. If subdivision reaches the depth limit, that force runs through d3-force for the tick.
+
+The frame loop coalesces invalidations into a single animation frame. With no rotation, visible flow, transitions or continuous subscribers it sleeps, including while waiting for the first Worker result after prewarming. The host size, pixel ratio and orbit controls are observed independently. A timer handles the idle rotation delay. The first frame back uses a 16 ms step.
+
+The renderer draws visible nodes as indexed quads. It compares the float32 values in each visible slot, including in-place style changes. Edits separated by up to 512 bytes share an upload. Above eight ranges per attribute it merges the closest pair. Older three.js versions with one update range get the enclosing interval. Camera movement alone does not change node or edge data.
+
+WebGL 2 groups 32 edges per instance at 512 edges and switches back below 384. Endpoint and style data use separate float textures. Sparse changes use one interval per affected row. With three.js r187+, identical column intervals in consecutive rows share a single upload rectangle. Dense or heavily fragmented changes, allocation and context restoration use full uploads. Smaller sets and devices without sufficient texture capacity use per-edge instance attributes. Straight-only draws use the endpoints; curves use 24 segments.
+
+The label atlas grows in height on demand. With WebGL 2 and three.js r187+, new labels on an existing atlas share one upload rectangle per frame. Growth, reset, context restoration and older renderers use a full upload. Moving or recolouring a cached label does not redraw its glyphs.
+
 | Module | Input → output |
 |---|---|
 | `resolve.ts` | `StrataData` → `Normalized` (nothing dropped) → `Resolved` (folded and rolled up for an expanded set) |
@@ -179,7 +191,7 @@ What to keep:
 | `styler.ts` | data + layout + interaction state + spotlight → `Looks` (rest, hover, focus, emphasis) |
 | `pipeline.ts` | Per-frame pipeline: ① base style → ② overlays → ③ hidden-layer fade |
 | `plugin.ts` | Plugin contract (`StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`), events, view slots |
-| `renderer/*` | `BaseNode[]` / `BaseEdge[]` + `Looks` → pixels (three.js, instanced) |
+| `renderer/*` | `BaseNode[]` / `BaseEdge[]` + `Looks` → pixels (three.js, indexed geometry and instancing) |
 | `engine/index.ts` | Core `Strata`: orchestration only; public methods delegate to the modules below |
 | `engine/hero.ts` | Hero state machine (pure): layer ids + hidden set + action → weights, hero, home |
 | `engine/hero-actions.ts` | Hero actions: the state machine wired to layout, camera and the `hero` event |

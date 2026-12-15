@@ -37,7 +37,7 @@ export interface Theme {
   readonly haloAlpha: readonly number[]
   /** Halo size (factor on the node radius), per magnitude. Halos appear only on lit nodes. */
   readonly haloSize: readonly number[]
-  /** Dot grid colours: the anchor layer and aligned layers. */
+  /** Dot grid colours for the anchor and aligned layers. In light mode these also tint the plates and their rims. */
   readonly tone: { readonly primary: string; readonly aligned: string }
   /** How much white is mixed into a node's group colour. */
   readonly starWhite: number
@@ -109,29 +109,28 @@ export const LIGHT: Theme = deepFreeze({
   ...DARK,
   scheme: 'light',
   recede: 0.4,
-  highlight: '#111a2e',
-  background: '#f6f7f9',
+  highlight: '#0d2247',
+  background: '#fcfdff',
   // 和 DARK 同一组色相，压深到纸上站得住：没写颜色的组、数据里写了颜色的组，在亮色下落在同一档上
   palette: DARK.palette.map(inkOf),
-  // 一张干净的纸：中间到四周只差一点点，不做暗角
-  backdrop: { center: '#fafbfc', mid: '#f6f7f9', edge: '#eef0f4' },
+  // 中心留白，边缘用浅蓝衬出盘面的亮边
+  backdrop: { center: '#ffffff', mid: '#f0f6ff', edge: '#dde9fb' },
   // 纸上远处淡得快：雾放远一些，不然最上面一层只剩影子
   fog: { near: 26, far: 190 },
   plate: {
-    neutral: '#9aa3b5',
-    caption: '#5b6785',
+    neutral: '#8a9cbb',
+    caption: '#55698a',
   },
   label: {
-    primary: '#1b2538',
-    secondary: '#56617b',
+    primary: '#10203e',
+    secondary: '#344966',
     halo: '#ffffff',
   },
-  // 纸上最重的是墨：选中、路径用深墨蓝，不和色板里的颜色抢
-  accent: '#17243f',
-  tone: { primary: '#8d97b0', aligned: '#8d97b0' },
+  accent: '#2156d8',
+  tone: { primary: '#698cc8', aligned: '#809bc9' },
   starWhite: 0,
-  line: '#7c88a6',
-  lineTint: 0.86,
+  line: '#5775a6',
+  lineTint: 0.8,
   ungrouped: '#6f7b98',
   diffScheme: 'light',
 })

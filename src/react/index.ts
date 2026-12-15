@@ -4,6 +4,10 @@
 // 路径和变化的面板在各自的子入口：kgstrata/react/path、kgstrata/react/diff。样式是可选的 kgstrata/react/styles.css。
 
 export { CANVAS_CSS, CANVAS_HOST_STYLE, StrataCanvas, canvasFallback, type StrataCanvasProps } from './canvas.js'
+export { NodeLens } from './lens.js'
+export { NodeSearch } from './search.js'
+export { NodeDetails, type NodeDetailsProps } from './details.js'
+export { usePathLibrary, type PathLibraryOptions } from './path-library.js'
 export { StrataProvider, useLocale, usePlugin, useStrata, useStrataEvent, useStrataOr, useStrataState, useText, type StrataProviderProps } from './context.js'
 export {
   FollowToggle,

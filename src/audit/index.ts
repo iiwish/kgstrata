@@ -187,6 +187,7 @@ function install(ctx: StrataContext): AuditApi {
     const mode: StrataMode = {
       model,
       base: model.renderer,
+      needsFrame: () => false,
       looks: (frame) => looksOf(st, frame.time),
       hover: (i) => (st.hovered = i),
       select: (i) => {
@@ -234,6 +235,7 @@ function install(ctx: StrataContext): AuditApi {
     if (same(st.selected, next)) return
     st.selected = next
     st.lit = next ? litOf(st, next) : null
+    ctx.invalidate?.()
     events.emit('select', next)
     if (next && frame) shot(next)
     else if (!next) ctx.releaseCamera()

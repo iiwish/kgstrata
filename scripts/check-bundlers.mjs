@@ -94,6 +94,14 @@ export async function run(diffOptions, worker = true) {
     const layout = strata.layoutInfo
     if (!layout || layout.pending) throw new Error('layout not done after ready()')
     if (worker && !layout.worker) throw new Error('layout fell back to the main thread: the worker did not load')
+    if (!strata.searchNodes('person').some(n => n.id === 'onto:person')) throw new Error('node search failed')
+    const team = { name: 'People', color: 1, nodes: ['onto:person'] }
+    strata.startSubgraph(['onto:person', 'tbl:person'])
+    strata.editSubgraph({ groups: [team] })
+    if (strata.saveSubgraph()?.groups?.[0].name !== team.name) throw new Error('group snapshot failed')
+    const png = await strata.exportSubgraphImage()
+    if (!png?.size || png.type !== 'image/png') throw new Error('layered export failed')
+    strata.clearExploration()
     path.play(['onto:investment', 'tbl:shareholder'])
     path.clear()
     if (!audit.show()) throw new Error('audit.show returned null')
@@ -340,9 +348,11 @@ for (const t of skipBuild ? [] : targets) {
     ),
   )
   // 一个个单独的项目（不归仓库的 workspace 管）；放行打包器自己的安装脚本；刚发布的 kgdiff 也装（只是验收用的临时项目）
+  // Parcel 2.16 的 JSON 解析器在 @lezer/lr 1.4.14 上读取 package.json 就会报 Undefined dialect json。
+  const overrides = t.name === 'parcel' ? "overrides:\n  '@mischnic/json-sourcemap>@lezer/lr': 1.4.2\n" : ''
   writeFileSync(
     join(dir, 'pnpm-workspace.yaml'),
-    `minimumReleaseAge: 0\nallowBuilds:\n${['esbuild', '@parcel/watcher', '@swc/core', 'lmdb', 'msgpackr-extract', 'sharp', 'unrs-resolver'].map((n) => `  '${n}': true\n`).join('')}`,
+    `minimumReleaseAge: 0\n${overrides}allowBuilds:\n${['esbuild', '@parcel/watcher', '@swc/core', 'lmdb', 'msgpackr-extract', 'sharp', 'unrs-resolver'].map((n) => `  '${n}': true\n`).join('')}`,
   )
   cpSync(join(ROOT, '.npmrc'), join(dir, '.npmrc'))
 
@@ -453,7 +463,7 @@ createServer((req, res) => {
   if (!existsSync(file)) return res.writeHead(404).end('not found')
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
   res.end(readFileSync(file))
-}).listen(port, () => {
+}).listen(port, '127.0.0.1', () => {
   console.log(`\n打开 http://localhost:${port}/ ，每个打包器一行结果；全部是 ok 才算过（页面 body 上的 data-done 是 ok / err）`)
   console.log(`临时目录：${work}（Ctrl+C 停下，目录留着）`)
   if (failed.length) console.log(`构建没过的不在页面上：${failed.map((r) => r.name).join(', ')}`)

@@ -242,7 +242,7 @@ export function NodeTip(props: NodeTipProps) {
     <div className={cx('kgs-tip', props.className)} style={{ left: info.pointer.x + dx, top: info.pointer.y + dy, ...props.style }} role="tooltip">
       <b>{info.label}</b>
       <span>{where}</span>
-      {fold && <span>{fold}</span>}
+      {fold && !strata?.subgraph && <span>{fold}</span>}
     </div>
   )
 }

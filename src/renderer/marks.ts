@@ -1,6 +1,6 @@
-import { AdditiveBlending, NormalBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, PlaneGeometry, ShaderMaterial } from 'three'
+import { AdditiveBlending, NormalBlending, InstancedBufferAttribute, InstancedMesh, PlaneGeometry, ShaderMaterial } from 'three'
 import { rgb } from '../color.js'
-import { uploadFirst } from './upload.js'
+import { dynamic, write } from './upload.js'
 import type { Fog } from './fog.js'
 import type { Ink } from './ink.js'
 
@@ -11,13 +11,16 @@ const vertex = /* glsl */ `
   attribute vec3 iCenter;
   attribute vec3 iColor;
   attribute vec4 iMark; // 尺寸（世界单位）、透明度、种类、参数
+  uniform float uInk;
   varying vec2 vUv;
   varying vec3 vColor;
   varying vec4 vMark;
   varying float vDepth;
   void main() {
     vec4 mv = viewMatrix * vec4(iCenter, 1.0);
-    mv.xy += position.xy * iMark.x;
+    // 亮色节点的白边也占空间，实线和虚线圈留在外面。
+    float gap = (iMark.z == 1.0 || iMark.z == 2.0) ? 1.0 + 0.44 * uInk : 1.0;
+    mv.xy += position.xy * iMark.x * gap;
     vDepth = -mv.z;
     vUv = position.xy * 2.0;
     vColor = iColor;
@@ -40,7 +43,8 @@ const fragment = /* glsl */ `
     if (kind == 0) {
       a = exp(-d * d * 5.5) * 0.9 + exp(-d * d * 22.0) * 0.4;
     } else if (kind == 1) {
-      a = (1.0 - smoothstep(0.0, 0.06, abs(d - 0.78)));
+      float width = uInk > 0.5 ? clamp(fwidth(d), 0.04, 0.22) : 0.06;
+      a = 1.0 - smoothstep(0.0, width, abs(d - 0.78));
     } else if (kind == 2) {
       float ang = atan(vUv.y, vUv.x);
       float dash = step(0.45, fract(ang / 6.2831853 * 14.0));
@@ -52,8 +56,8 @@ const fragment = /* glsl */ `
     if (d > 1.0) discard;
     float fog = smoothstep(uFogNear, uFogFar, vDepth);
     if (uInk > 0.5) {
-      // 纸上：环和圈是实线；静止时那圈很淡的晕在纸上是一圈脏，只留被点亮的（浓度高的）
-      float k = kind == 0 ? smoothstep(0.12, 0.24, vMark.y) * 0.8 : 1.0;
+      // 静止时只留一层很浅的同色投影，节点密集时隐去。
+      float k = kind == 0 ? smoothstep(0.045, 0.16, vMark.y) * 0.85 : 1.0;
       float al = clamp(a * vMark.y * k, 0.0, 1.0);
       gl_FragColor = vec4(vColor, (1.0 - pow(1.0 - al, 2.2)) * (1.0 - fog * 0.7));
       return;
@@ -75,9 +79,9 @@ export class Marks {
     readonly capacity = 4096,
   ) {
     const geo = new PlaneGeometry(1, 1)
-    this.center = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage)
-    this.color = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage)
-    this.mark = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage)
+    this.center = dynamic(new InstancedBufferAttribute(new Float32Array(capacity * 3), 3))
+    this.color = dynamic(new InstancedBufferAttribute(new Float32Array(capacity * 3), 3))
+    this.mark = dynamic(new InstancedBufferAttribute(new Float32Array(capacity * 4), 4))
     geo.setAttribute('iCenter', this.center)
     geo.setAttribute('iColor', this.color)
     geo.setAttribute('iMark', this.mark)
@@ -108,16 +112,13 @@ export class Marks {
     if (this.n >= this.capacity || alpha <= 0.002 || size <= 0) return
     const k = this.n++
     const c = rgb(color)
-    this.center.setXYZ(k, x, y, z)
-    this.color.setXYZ(k, c[0], c[1], c[2])
-    this.mark.setXYZW(k, size, alpha, kind, param)
+    write(this.center, k, x, y, z)
+    write(this.color, k, c[0], c[1], c[2])
+    write(this.mark, k, size, alpha, kind, param)
   }
 
   end() {
     this.mesh.count = this.n
-    uploadFirst(this.center, this.n)
-    uploadFirst(this.color, this.n)
-    uploadFirst(this.mark, this.n)
   }
 
   dispose() {

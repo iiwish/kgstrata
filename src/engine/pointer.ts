@@ -4,45 +4,59 @@
 import { pickText } from '../locale.js'
 import { DEFAULT_NODE_STYLES } from '../resolve.js'
 import type { Looks, NodeStyle } from '../types.js'
-import { emit, type Core } from './core.js'
-import type { HoverInfo, NodeInfo } from './types.js'
+import { dismissOverlap, emit, type Core } from './core.js'
+import type { HoverInfo, NodeInfo, OverlapInfo, PointerPosition } from './types.js'
 
 /** 画布：只用到监听和位置 */
 type Surface = Pick<HTMLElement, 'addEventListener' | 'removeEventListener' | 'getBoundingClientRect'>
 
 export interface PointerActions {
+  /** Drag a node instead of orbiting, if the current view supports it. */
+  drag?(at: PointerPosition, touch: boolean, looks: Looks): NodeDrag | undefined
   /** 指着第 i 个节点（-1 = 没有） */
   hover(i: number): void
   /** 点了一下（没有拖动），点中第 i 个节点（-1 = 空白处） */
-  click(i: number): void
+  click(i: number, touch: boolean): void
   /** 双击了第 i 个节点（空白处不报） */
   double(i: number): void
+}
+
+export interface NodeDrag {
+  move(at: PointerPosition): void
+  /** Without a release point the gesture was cancelled. */
+  end(at?: PointerPosition): void
 }
 
 export class Pointer {
   /** 指针现在的位置（CSS 像素，相对画布） */
   x = -1
   y = -1
-  private down = { x: 0, y: 0 }
+  private down: { x: number; y: number; id: number; touch: boolean } | null = null
+  private readonly active = new Set<number>()
+  private lastTouch = false
+  private drag?: NodeDrag
   private moved = false
 
   constructor(
     private readonly el: Surface,
-    private readonly pick: (x: number, y: number, looks: Looks) => number,
+    private readonly pick: (x: number, y: number, looks: Looks, touch: boolean) => number,
     private readonly looks: () => Looks | null,
     private readonly actions: PointerActions,
   ) {
     el.addEventListener('pointermove', this.onMove)
     el.addEventListener('pointerdown', this.onDown)
     el.addEventListener('pointerup', this.onUp)
+    el.addEventListener('pointercancel', this.onCancel)
     el.addEventListener('pointerleave', this.onLeave)
     el.addEventListener('dblclick', this.onDouble)
   }
 
   detach() {
+    this.drag?.end()
     this.el.removeEventListener('pointermove', this.onMove)
     this.el.removeEventListener('pointerdown', this.onDown)
     this.el.removeEventListener('pointerup', this.onUp)
+    this.el.removeEventListener('pointercancel', this.onCancel)
     this.el.removeEventListener('pointerleave', this.onLeave)
     this.el.removeEventListener('dblclick', this.onDouble)
   }
@@ -56,38 +70,116 @@ export class Pointer {
     const p = this.at(e)
     this.x = p.x
     this.y = p.y
-    if (e.buttons && Math.hypot(this.x - this.down.x, this.y - this.down.y) > 4) this.moved = true
+    if (this.down?.id === e.pointerId) {
+      if (this.drag) {
+        // OrbitControls 在按下时接管指针捕获。只拦截单指移动，抬起和双指缩放仍交给它。
+        e.stopImmediatePropagation?.()
+        if (this.moved || this.dragged(p)) {
+          this.moved = true
+          this.drag.move(p)
+        }
+        return
+      }
+      if (this.dragged(p)) this.down = null
+    }
     const looks = this.looks()
-    if (!looks || e.buttons) return
-    this.actions.hover(this.pick(this.x, this.y, looks))
+    if (!looks || e.buttons || e.pointerType === 'touch') return
+    this.actions.hover(this.pick(this.x, this.y, looks, false))
+  }
+
+  private dragged(p: { x: number; y: number }) {
+    const down = this.down
+    return down && Math.hypot(p.x - down.x, p.y - down.y) > (down.touch ? 8 : 4)
   }
 
   private onDown = (e: PointerEvent) => {
-    this.down = this.at(e)
-    // 触屏轻点往往没有 pointermove：位置以按下 / 抬起时为准
-    this.x = this.down.x
-    this.y = this.down.y
+    this.active.add(e.pointerId)
+    const p = this.at(e)
+    // 第二根手指落下就取消轻点，缩放结束时两根手指抬起都不能触发选中。
+    this.lastTouch = e.pointerType === 'touch'
+    this.down = this.active.size === 1 && e.isPrimary !== false && (e.button ?? 0) === 0
+      ? { ...p, id: e.pointerId, touch: this.lastTouch } : null
+    this.drag?.end()
     this.moved = false
+    const looks = this.down && this.looks()
+    this.drag = looks ? this.actions.drag?.(p, this.lastTouch, looks) : undefined
+    // 触屏轻点往往没有 pointermove：位置以按下 / 抬起时为准
+    this.x = p.x
+    this.y = p.y
   }
 
   private onUp = (e: PointerEvent) => {
+    this.active.delete(e.pointerId)
+    const down = this.down
+    if (!down || down.id !== e.pointerId) return
     const p = this.at(e)
+    const dragged = this.moved || this.dragged(p)
+    this.down = null
     this.x = p.x
     this.y = p.y
+    this.drag?.end(dragged ? p : undefined)
+    this.drag = undefined
     const looks = this.looks()
-    if (this.moved || !looks) return
-    this.actions.click(this.pick(this.x, this.y, looks))
+    if (dragged || !looks) return
+    this.actions.click(this.pick(this.x, this.y, looks, down.touch), down.touch)
   }
 
-  private onLeave = () => this.actions.hover(-1)
+  private onCancel = (e: PointerEvent) => {
+    this.active.delete(e.pointerId)
+    if (this.down?.id === e.pointerId) {
+      this.drag?.end()
+      this.drag = undefined
+      this.down = null
+    }
+  }
+
+  private onLeave = (e: PointerEvent) => {
+    this.onCancel(e)
+    this.actions.hover(-1)
+  }
 
   private onDouble = (e: MouseEvent) => {
     const looks = this.looks()
     if (!looks) return
     const p = this.at(e)
-    const i = this.pick(p.x, p.y, looks)
+    // 浏览器合成的 dblclick 是 MouseEvent，未必带 pointerType。
+    const i = this.pick(p.x, p.y, looks, this.lastTouch)
     if (i >= 0) this.actions.double(i)
   }
+}
+
+/** 有宿主负责消歧才收集候选。选择时沿用原点击的坐标、模式和选中语义，不能拿旧下标选新图。 */
+export function pickWithOverlap(c: Core, i: number, touch: boolean, at: PointerPosition, select: (index: number, at: PointerPosition) => void) {
+  dismissOverlap(c)
+  const { looks, active, model } = c
+  const { x, y } = at
+  const hits = i >= 0 && looks && c.events.has('overlap') ? c.renderer.overlaps(x, y, looks, touch, i) : []
+  if (!looks || hits.length < 2) return select(i, at)
+  hoverAt(c, -1, at)
+  const candidates = hits.map(({ index, x, y, radius }) => ({
+    ...nodeInfo(c, index, !!active), x, y, radius, color: looks.nodes[index].color,
+  }))
+  const request: OverlapInfo = {
+    pointer: { x, y },
+    candidates,
+    preview(target, zoom = 3) {
+      if (c.overlap !== request || !Number.isFinite(zoom) || zoom <= 0) return
+      c.renderer.preview = { target, x, y, zoom }
+      c.invalidate()
+    },
+    choose(id) {
+      if (c.overlap !== request) return
+      dismissOverlap(c)
+      if (id === null || c.disposed || c.model !== model || c.active !== active) return
+      const match = candidates.findIndex((node) => node.id === id)
+      if (match < 0) return
+      const index = hits[match].index
+      const look = c.looks?.nodes[index]
+      if (look?.visible && look.alpha >= 0.12) select(index, { x, y })
+    },
+  }
+  c.overlap = request
+  emit(c, 'overlap', request)
 }
 
 /** 节点类型 → 收着的子节点叫什么（按现在的语言） */
@@ -104,7 +196,8 @@ export function nodeInfo(c: Core, i: number, inMode: boolean): NodeInfo {
   const model = a ? a.mode.model : c.model!
   const n = (a ? a.mode.base : model.base).nodes[i]
   const look = a ? c.looks?.nodes[i] : undefined
-  const spec = model.specs[model.index.get(n.id) ?? -1]
+  const index = model.index.get(n.id) ?? -1
+  const spec = model.specs[index]
   const layer = model.data.layers[n.layer]
   const group = n.group >= 0 ? model.data.groups[n.group] : undefined
   return {
@@ -118,7 +211,10 @@ export function nodeInfo(c: Core, i: number, inMode: boolean): NodeInfo {
     groupName: group?.name ?? null,
     folds: spec?.folds?.length ?? 0,
     childNoun: childNounOf(c, spec?.type),
-    expanded: c.expansion.ids.has(n.id) && model.specs.some((x) => x.parent === n.id),
+    expanded: c.expansion.ids.has(n.id) && !!model.incident[index]?.some(k => {
+      const edge = model.base.edges[k]
+      return edge.kind === 'contain' && edge.s === index
+    }),
   }
 }
 

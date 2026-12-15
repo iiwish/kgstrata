@@ -1,8 +1,6 @@
 // 主图层：扇区力导（d3-force）。也给和已经摆好的图一条映射都没有的层用
 import {
-  forceCollide,
   forceLink,
-  forceManyBody,
   forceSimulation,
   forceX,
   forceY,
@@ -10,6 +8,7 @@ import {
   type SimulationNodeDatum,
 } from 'd3-force'
 import type { ResolvedNode } from '../types.js'
+import { primaryForces } from './forces.js'
 import { decayFor, hash01, R0, TAU, wrap, type Pos } from './util.js'
 
 interface SimNode extends SimulationNodeDatum {
@@ -151,8 +150,9 @@ export function layoutPrimary(
   // 大图少跑几轮、Barnes-Hut 放粗一点：初始位置已经在各自的锚点附近，收敛用不了 400 轮
   const ticks = nodes.length > 600 ? Math.max(90, Math.round((400 * 600) / nodes.length)) : 400
   const theta = nodes.length > 600 ? 1.2 : 0.9
-  const simulation = forceSimulation<SimNode>(sim)
-    .stop()
+  const simulation = forceSimulation<SimNode>(sim).stop()
+  const { charge, collide } = primaryForces(sim, theta, simulation.randomSource())
+  simulation
     .alphaDecay(decayFor(ticks))
     .force(
       'link',
@@ -161,8 +161,8 @@ export function layoutPrimary(
         .distance((l) => (l.cross ? 7 : 5))
         .strength((l) => (l.cross ? 0.2 : 0.5)),
     )
-    .force('charge', forceManyBody<SimNode>().strength(-28).distanceMax(30).theta(theta))
-    .force('collide', forceCollide<SimNode>((d) => d.rad))
+    .force('charge', charge)
+    .force('collide', collide)
     .force('ax', forceX<SimNode>((d) => d.ax).strength(0.12))
     .force('ay', forceY<SimNode>((d) => d.ay).strength(0.12))
     .force('sector', sectorForce)

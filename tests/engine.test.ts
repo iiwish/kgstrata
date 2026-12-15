@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { small } from './fixtures/small'
-import type { SelectInfo, StrataView } from '../src/engine'
+import type { OverlapInfo, SelectInfo, StrataView } from '../src/engine'
+import type { Core } from '../src/engine/core'
+import { isPathBookmark } from '../src/engine/bookmark'
+import { isSubgraphBookmark, subgraphColors } from '../src/engine/subgraph'
 import { layoutStrata } from '../src/layout'
 import { layoutFromJSON, layoutToJSON } from '../src/layout-io'
+import { pathPlugin } from '../src/path'
 import { registerLocale } from '../src/locale'
 import { resolve } from '../src/resolve'
 import { DARK } from '../src/theme'
@@ -40,6 +44,7 @@ vi.mock('../src/renderer/index.js', () => ({
   FLOAT: 0.45,
   StrataRenderer: class {
     gl = { domElement: new FakeCanvas() }
+    height = 800
     rig = {
       idleRotate: true,
       fitAspect: 1,
@@ -68,7 +73,11 @@ vi.mock('../src/renderer/index.js', () => ({
     dispose() {}
     goalY = () => 0
     goalScale = () => 1
-    pick = () => picked
+    pick = (...args: unknown[]) => {
+      calls.push({ name: 'pick', args })
+      return picked
+    }
+    overlaps = vi.fn()
     frame = record('draw')
     setTheme = (t: unknown) => {
       this.theme = t
@@ -208,6 +217,1185 @@ describe('程序选中和鼠标选中走同一条路', () => {
     canvasOf(s).fire('pointerdown', { clientX: 5, clientY: 6 })
     canvasOf(s).fire('pointerup', { clientX: 5, clientY: 6 })
     expect(events[1]).toMatchObject({ node: null, source: 'pointer' })
+    expect(calls.filter((c) => c.name === 'pick').map((c) => c.args[3])).toEqual([false, false])
+  })
+
+  it('手指允许小幅偏移；拖回原点、双指缩放、取消和孤立抬起都不算轻点', () => {
+    const s = new Strata(host)
+    s.setData(small(2))
+    primeLooks(s)
+    picked = indexOfNode(s, 'c:order')
+    const canvas = canvasOf(s)
+    const select = vi.fn()
+    const hover = vi.fn()
+    s.on('select', select)
+    s.on('hover', hover)
+    const finger = (type: string, id = 1, x = 0) =>
+      canvas.fire('pointer' + type, { pointerType: 'touch', pointerId: id, isPrimary: id === 1, clientX: x })
+    finger('up')
+    finger('down')
+    finger('move', 1, 15)
+    finger('up')
+    finger('down')
+    finger('up', 1, 15)
+    finger('down')
+    finger('down', 2)
+    finger('up', 2)
+    finger('up')
+    finger('down')
+    finger('cancel')
+    finger('up')
+    finger('down', 2)
+    finger('leave', 2)
+    canvas.fire('pointerdown', { pointerType: 'mouse' })
+    canvas.fire('pointerup', { pointerType: 'mouse', clientX: 6 })
+    expect(select).not.toHaveBeenCalled()
+    finger('down')
+    finger('move', 1, 6)
+    finger('up', 1, 6)
+    expect(hover).not.toHaveBeenCalled()
+    expect(select).toHaveBeenCalledOnce()
+    expect(select).toHaveBeenCalledWith(expect.objectContaining({ pointer: { x: 6, y: 0, hit: 'c:order' } }))
+    expect(calls.filter((c) => c.name === 'pick').map((c) => c.args[3])).toEqual([true])
+  })
+})
+
+describe('节点详情和关联探索', () => {
+  it('按端点区分方向，保留平行边、元数据和隐藏图层的上卷映射，不改变视图', () => {
+    const s = new Strata(host, { hidden: ['onto'] })
+    const data = small(2)
+    const attrs = { active: false, count: 0, nested: [null, { owner: 'sales' }] }
+    data.nodes.find(n => n.id === 'tbl:orders')!.attrs = attrs
+    data.relations.push({ source: 'tbl:orders', target: 'tbl:customers', id: 'second', type: 'fk', label: 'alt', attrs: { key: 'bill_to' } })
+    s.setData(data)
+    expect(s.nodeDetails()).toBeNull()
+    expect(s.nodeDetails('missing')).toBeNull()
+    expect(s.nodeDetails('fld:orders.id')).toBeNull()
+    s.select('tbl:orders')
+    const before = s.view
+    const node = s.nodeDetails()!
+    expect(node).toMatchObject({ id: 'tbl:orders', folds: 2, attrs, groupName: '销售' })
+    expect(node.relations).toMatchObject([
+      { incoming: false, kind: 'intra', node: { id: 'tbl:customers' }, relation: { type: 'fk' } },
+      { incoming: true, kind: 'intra', node: { id: 'tbl:order_items' } },
+      { incoming: false, kind: 'intra', node: { id: 'tbl:customers' }, relation: { id: 'second', label: 'alt', attrs: { key: 'bill_to' } } },
+      { incoming: true, kind: 'cross', node: { id: 'c:order', layerName: '本体', hidden: true }, relation: { type: 'maps-to', weight: 2 } },
+    ])
+    expect(node.relations[3].relation?.members).toHaveLength(2)
+    expect(s.nodeDetails('c:order')!.relations.at(-1)).toMatchObject({ incoming: false, kind: 'cross', node: { id: 'tbl:orders', hidden: false } })
+    expect(s.view).toEqual(before)
+  })
+
+  it('展开时包含线与业务关系分离，子节点接回映射；沿关系跳转并逐步退回', () => {
+    const s = new Strata(host, { hidden: ['onto'] })
+    s.setData(small(2))
+    s.select('tbl:orders')
+    s.expand('tbl:orders')
+    const parent = s.nodeDetails()!
+    expect(parent.expanded).toBe(true)
+    expect(parent.relations.filter(r => r.kind === 'contain')).toMatchObject([
+      { incoming: false, node: { id: 'fld:orders.id' }, relation: null },
+      { incoming: false, node: { id: 'fld:orders.customer_id' }, relation: null },
+    ])
+    expect(parent.relations.some(r => r.kind === 'cross')).toBe(false)
+    const start = s.view
+    const back = s.locateNode('fld:orders.id')!
+    const child = s.nodeDetails()!
+    expect(child.relations).toMatchObject([
+      { incoming: true, kind: 'contain', node: { id: 'tbl:orders' } },
+      { incoming: true, kind: 'cross', node: { id: 'c:order' } },
+    ])
+    const mid = s.view
+    const undo = s.locateNode(child.relations[1].node.id)!
+    expect(s.nodeDetails()!.relations.filter(r => r.kind === 'cross')).toHaveLength(2)
+    expect(s.view.hidden).toEqual([])
+    undo()
+    expect(s.view).toEqual(mid)
+    back()
+    expect(s.view).toEqual(start)
+    s.select('fld:orders.id')
+    s.expand('tbl:orders', false)
+    expect(s.nodeDetails()).toMatchObject({ id: 'tbl:orders', expanded: false, folds: 2 })
+  })
+})
+
+describe('局部关系聚焦与路径发现', () => {
+  const core = (s: InstanceType<typeof Strata>) => (s as unknown as { core: Core }).core
+  function drawn(s: InstanceType<typeof Strata>) {
+    const c = core(s), m = c.model!
+    const looks = c.styler!.resolve(c.state)
+    const ids = looks.nodes.flatMap((l, i) => l.visible ? [m.specs[i].id] : [])
+    const edges = looks.edges.flatMap((l, i) => l.visible ? [m.base.edges[i]] : [])
+    return { ids, edges, looks }
+  }
+
+  it('一跳只显示直接邻居，两跳按最小距离去重；只保留范围内的边且悬停不改中心', () => {
+    const s = new Strata(host)
+    s.setData(small(3))
+    expect(s.focusNeighborhood(1)).toBeNull()
+    s.select('c:customer')
+    s.shot('top', { duration: 0 })
+    const before = s.view
+    const events = vi.fn()
+    s.on('explore', events)
+    const one = s.focusNeighborhood(1)!
+    expect(one.nodes.map(n => [n.id, n.distance])).toEqual([['c:customer', 0], ['c:order', 1], ['tbl:customers', 1]])
+    expect(core(s).overlay).toBe(false)
+    core(s).state.hover = indexOfNode(s, 'c:order')
+    expect(drawn(s).ids).toEqual(one.nodes.map(n => n.id))
+    expect(drawn(s).edges).toHaveLength(2)
+    const two = s.focusNeighborhood(2)!
+    expect(two.nodes.filter(n => n.distance === 2).map(n => n.id).sort()).toEqual(['c:order_line', 'm:aov', 'm:gmv', 'tbl:orders'])
+    const local = drawn(s)
+    expect(local.ids.sort()).toEqual(two.nodes.map(n => n.id).sort())
+    expect(local.edges).toEqual(core(s).model!.base.edges.filter(e => local.looks.nodes[e.s].visible && local.looks.nodes[e.t].visible))
+    expect(calls.filter(c => c.name === 'fit').at(-1)?.args[0]).toHaveLength(two.nodes.length)
+    s.clearExploration()
+    expect(events).toHaveBeenCalledTimes(3)
+    expect(events).toHaveBeenLastCalledWith(null)
+    expect(s.view).toEqual(before)
+    expect(core(s).overlay).toBe(true)
+    expect(drawn(s).ids).toHaveLength(10)
+  })
+
+  it('最短路径按跳数而非权重，反向边标明方向；环、等长路线和平行边不导致多画', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    data.relations.push({ id: 'parallel', source: 'c:customer', target: 'c:order', type: 'another', weight: 200 })
+    s.setData(data)
+    s.select('tbl:orders')
+    const route = s.findPath('c:customer')!
+    expect(route.nodes).toMatchObject([
+      { id: 'tbl:orders', distance: 0, via: null },
+      { id: 'tbl:customers', distance: 1, via: { kind: 'intra', label: 'fk', reversed: false } },
+      { id: 'c:customer', distance: 2, via: { kind: 'cross', reversed: true } },
+    ])
+    expect(drawn(s).edges).toHaveLength(2)
+    expect(route.nodes.map(n => drawn(s).looks.nodes[indexOfNode(s, n.id)].step)).toEqual([1, 2, 3])
+    expect(s.findPath('c:customer')).toEqual(route)
+    expect(s.selected).toBe('tbl:orders')
+    s.select('c:customer')
+    expect(s.exploration).toBeNull()
+    expect(s.findPath('c:order')!.nodes).toHaveLength(2)
+    expect(drawn(s).edges).toHaveLength(1)
+    expect(s.findPath('c:customer')!.nodes.map(n => n.id)).toEqual(['c:customer'])
+    expect(drawn(s).edges).toHaveLength(0)
+    s.clearExploration()
+    expect(drawn(s).looks.nodes.every(n => !n.step)).toBe(true)
+  })
+
+  function edgeIds(s: InstanceType<typeof Strata>) {
+    return drawn(s).looks.edges.flatMap((e, i) => e.visible ? [core(s).model!.edgeId[i]] : [])
+  }
+
+  describe('自由探索与自定义子图', () => {
+    function tree() {
+      const s = new Strata(host)
+      const data = small(2)
+      const ids = ['a', 'b', 'c', 'x', 'y', 'leaf', 'other']
+      data.nodes = ids.map(id => ({ id, layer: 'onto', label: id }))
+      data.relations = [
+        ['a', 'b'], ['b', 'a'], ['a', 'c'], ['b', 'x'], ['c', 'x'], ['y', 'b'], ['leaf', 'y'],
+      ].map(([source, target]) => ({ id: source + target, source, target }))
+      s.setData(data)
+      return s
+    }
+
+    it('触摸与点击增减独立选择，忽略空白，复用排名和镜头；隔离后只画成员间的平行关系', () => {
+      const s = tree()
+      const changes = vi.fn()
+      s.on('subgraph', changes)
+      const select = vi.fn()
+      s.on('select', select)
+      expect(s.startSubgraph()).toMatchObject({ picking: true, nodes: [], canUndo: false })
+      expect(s.saveSubgraph()).toBeNull()
+      primeLooks(s)
+      const click = (id: string, pointerType = 'touch') => {
+        picked = indexOfNode(s, id) ?? -1
+        canvasOf(s).fire('pointerdown', { pointerType })
+        canvasOf(s).fire('pointerup', { pointerType })
+      }
+      const rank = core(s).state.scope!.rank
+      click('a')
+      click('b', 'mouse')
+      click('missing')
+      expect(s.subgraph).toMatchObject({ selected: ['a', 'b'], nodes: ['a', 'b'], edgeCount: 2 })
+      expect(drawn(s).looks.nodes.filter(n => n.ring)).toHaveLength(2)
+      expect(drawn(s).ids).toHaveLength(7)
+      expect(s.editSubgraph('isolate')?.placement.mode).toBe('layered')
+      expect(drawn(s).looks.flat).toBe(false)
+      const fits = calls.filter(v => v.name === 'fit').length
+      click('a')
+      expect(s.subgraph!.selected).toEqual(['b'])
+      expect(drawn(s).ids).toEqual(['a', 'b'])
+      expect(edgeIds(s)).toEqual(['ab', 'ba'])
+      expect(core(s).state.scope!.rank).toBe(rank)
+      expect(calls.filter(v => v.name === 'fit')).toHaveLength(fits)
+      expect(select).not.toHaveBeenCalled()
+      expect(s.selected).toBeNull()
+      s.clearExploration()
+      expect(changes).toHaveBeenLastCalledWith(null)
+      expect(drawn(s).ids).toHaveLength(7)
+    })
+
+    it('多起点逐跳扩展，去重且只选新节点；剪枝保留共享节点和孤立起点，隐藏后不被扩展带回', () => {
+      const s = tree()
+      const start = s.startSubgraph(['a', 'other', 'a'])!
+      expect(start).toMatchObject({ nextCount: 2, roots: ['a', 'other'] })
+      expect(s.editSubgraph('expand')).toMatchObject({ selected: ['b', 'c'], edgeCount: 3, nextCount: 2 })
+      expect(s.editSubgraph('expand')).toMatchObject({ selected: ['x', 'y'], edgeCount: 6, nextCount: 1 })
+      const full = s.editSubgraph('expand')
+      expect(full).toMatchObject({ selected: ['leaf'], edgeCount: 7, nextCount: 0 })
+      expect(s.editSubgraph('expand')).toBe(full)
+      s.editSubgraph({ select: ['b'] })
+      const before = s.saveSubgraph()
+      const pruned = s.editSubgraph('hide')!
+      expect(pruned).toMatchObject({ nodes: ['a', 'other', 'c', 'x'], excluded: ['b', 'y', 'leaf'], edgeCount: 2, selected: [] })
+      expect(edgeIds(s)).toEqual(['ac', 'cx'])
+      expect(s.editSubgraph('undo')!.selected).toEqual(['b'])
+      expect(s.saveSubgraph()).toEqual(before)
+      s.editSubgraph('hide')
+      s.editSubgraph('pick')
+      expect(drawn(s).ids).not.toContain('b')
+      expect(s.editSubgraph({ select: ['a', 'x'] })!.nextCount).toBe(0)
+      expect(s.editSubgraph({ toggle: 'b' })).toMatchObject({ excluded: ['y', 'leaf'], roots: ['a', 'other', 'b'] })
+      expect(start.nodes).toEqual(['a', 'other'])
+    })
+
+    it('跨层扩展尊重图层，添加折叠节点可撤销；独立快照恢复投影、多选、已隐藏分支', () => {
+      const s = new Strata(host, { hidden: ['metric'] })
+      s.setData(small(3))
+      s.select('c:order')
+      const start = s.startSubgraph()!
+      expect(start.selected).toEqual(['c:order'])
+      expect(s.editSubgraph({ toggle: 'm:gmv' })).toBeNull()
+      expect(s.editSubgraph({ toggle: 'fld:orders.id' })!.edgeCount).toBe(1)
+      expect(s.expanded).toEqual(['tbl:orders'])
+      expect(s.editSubgraph('undo')!.nodes).toEqual(start.nodes)
+      expect(s.expanded).toEqual([])
+      s.editSubgraph({ toggle: 'fld:orders.id' })
+      s.editSubgraph('expand')
+      expect(s.subgraph!.nodes).toContain('tbl:orders')
+      expect(s.subgraph!.nodes).not.toContain('m:gmv')
+      s.editSubgraph({ select: ['c:customer'] })
+      s.editSubgraph('hide')
+      s.editSubgraph({ select: ['fld:orders.id', 'tbl:orders'] })
+      const saved = JSON.parse(JSON.stringify(s.saveSubgraph()))
+      expect(isSubgraphBookmark(saved)).toBe(true)
+      expect(isPathBookmark(saved)).toBe(false)
+      expect(saved).toMatchObject({ hidden: ['metric'], expanded: ['tbl:orders'], excluded: ['c:customer'] })
+      expect(s.selected).toBe('c:order')
+      expect(s.savePath()).toBeNull()
+      s.setTheme({ scheme: 'light' })
+      expect(s.saveSubgraph()).toEqual(saved)
+      s.editSubgraph('reset')
+      expect(s.saveSubgraph()).toBeNull()
+      s.editSubgraph('undo')
+      expect(s.saveSubgraph()).toEqual(saved)
+      const other = new Strata(host, { hidden: ['table'] })
+      other.setData(small(3))
+      expect(other.restoreSubgraph(saved)).toMatchObject({ picking: false, canUndo: false, selected: saved.selected })
+      expect(other.saveSubgraph()).toEqual(saved)
+      expect(new Set(drawn(other).ids)).toEqual(new Set(saved.nodes))
+      saved.nodes.pop()
+      expect(other.saveSubgraph()).toEqual(s.saveSubgraph())
+      other.setLayerVisible('metric', true)
+      expect(other.subgraph).toBeNull()
+    })
+
+    it('无效或过期的子图不改变现有路径、投影、事件和镜头', () => {
+      const s = branches()
+      const path = s.comparePaths()!
+      const saved = s.savePath()!
+      const view = s.view
+      const changes = vi.fn()
+      s.on('subgraph', changes)
+      const base = { version: 1, nodes: ['c:customer'], roots: ['c:customer'], selected: [], excluded: [], expanded: [], hidden: [] }
+      for (const bad of [null, saved, {}, { ...base, version: 2 }, { ...base, nodes: Array(1) },
+        { ...base, selected: ['via'] }, { ...base, roots: [] }, { ...base, roots: ['via'] },
+        { ...base, nodes: ['c:customer', 'c:customer'] }, { ...base, excluded: base.nodes },
+        { ...base, hidden: [2] }, { ...base, expanded: {} }]) {
+        expect(isSubgraphBookmark(bad)).toBe(false)
+        expect(s.restoreSubgraph(bad)).toBeNull()
+      }
+      for (const bad of [{ hidden: ['missing'] }, { hidden: ['onto'] }, { expanded: ['missing'] },
+        { nodes: [...base.nodes, 'fld:orders.id'] }, { excluded: ['gone'] }]) {
+        expect(s.restoreSubgraph({ ...base, ...bad })).toBeNull()
+      }
+      expect(s.startSubgraph(['missing'])).toBeNull()
+      expect(s.exploration).toBe(path)
+      expect(s.view).toEqual(view)
+      expect(changes).not.toHaveBeenCalled()
+      const graph = s.startSubgraph()!
+      expect(graph.placement.mode).toBe('layered')
+      expect(new Set(graph.nodes)).toEqual(new Set(path.paths.flat().map(n => n.id)))
+      expect(s.exploration).toBeNull()
+      expect(s.editSubgraph({ select: ['gone'] })).toBeNull()
+      expect(s.subgraph).toBe(graph)
+      expect(s.restorePath(saved)?.comparison).toBeDefined()
+      expect(s.subgraph).toBeNull()
+    })
+
+    it('全选时不能误删全部成员，重选不改变取景，撤销最多保留二十步', () => {
+      const s = tree()
+      const q = s.startSubgraph(['a', 'b'])!
+      expect(s.editSubgraph('hide')).toBe(q)
+      expect(s.editSubgraph('undo')).toBe(q)
+      userMoves(s)
+      for (let i = 0; i < 21; i++) s.editSubgraph({ toggle: 'a' })
+      expect(core(s).framing).toBe('manual')
+      for (let i = 0; i < 20; i++) {
+        expect(s.subgraph!.canUndo).toBe(true)
+        s.editSubgraph('undo')
+      }
+      expect(s.subgraph).toMatchObject({ canUndo: false, selected: ['b'] })
+      expect(s.editSubgraph('hide')).toMatchObject({ roots: ['a'], excluded: ['b'] })
+      expect(s.editSubgraph('fit')).toBe(s.subgraph)
+      expect(core(s).framing).toBe('plugin')
+    })
+
+    it('可添加的搜索结果排除隐藏层与超限字段，嵌套节点可作为起点并整步撤销', () => {
+      const s = new Strata(host, { childLimit: 2, hidden: ['onto'] })
+      const data = small(2)
+      data.nodes.push(
+        { id: 'detail', label: '详细信息', parent: 'fld:orders.id', layer: 'table' },
+        { id: 'capped', label: '隐藏字段', parent: 'tbl:orders', layer: 'table' },
+      )
+      s.setData(data)
+      const search = (q: string) => s.searchNodes(q, { visibleOnly: 'expandable' })
+      const start = s.startSubgraph([])!
+      expect(search('订单')).toEqual([])
+      expect(search('隐藏字段')).toEqual([])
+      expect(search('详细信息')[0]).toMatchObject({ id: 'detail', folded: true })
+      expect(s.editSubgraph({ toggle: 'capped' })).toBeNull()
+      expect(s.subgraph).toBe(start)
+      expect(s.editSubgraph({ toggle: 'detail' })!.roots).toEqual(['detail'])
+      expect(s.expanded.sort()).toEqual(['fld:orders.id', 'tbl:orders'])
+      expect(s.editSubgraph('undo')).toEqual(start)
+      expect(s.expanded).toEqual([])
+    })
+
+    it('分组覆盖子图颜色和边端点，不改全景；主题切换、扩展、裁剪与撤销保持成员一致', () => {
+      const s = tree()
+      const i = indexOfNode(s, 'a')
+      const original = drawn(s).looks.nodes[i].color
+      const { placement } = s.startSubgraph(['a', 'b', 'c'])!
+      const groups = [{ name: '起点', note: '重点关注', color: 5, nodes: ['a', 'c'] }, { name: '支线', color: 0, nodes: ['b'] }]
+      expect(s.editSubgraph({ groups })?.placement).toBe(placement)
+      const looks = drawn(s).looks
+      expect(looks.nodes[i].color).toBe(subgraphColors(s.theme)[5])
+      expect(looks.edges[0]).toMatchObject({ colorA: looks.nodes[i].color, colorB: subgraphColors(s.theme)[0] })
+      s.setTheme({ scheme: 'light', palette: ['#123456', '#123456'] })
+      const palette = subgraphColors(s.theme)
+      expect(new Set(palette).size).toBe(6)
+      expect(drawn(s).looks.nodes[i].color).toBe(palette[5])
+      s.editSubgraph('expand')
+      expect(drawn(s).looks.nodes[indexOfNode(s, 'x')].color).toBe(s.theme.ungrouped)
+      s.editSubgraph({ select: ['b', 'c'] })
+      expect(s.editSubgraph('hide')?.groups).toEqual([{ ...groups[0], nodes: ['a'] }])
+      expect(s.editSubgraph('undo')?.groups).toEqual(groups)
+      s.setTheme({})
+      s.clearExploration()
+      expect(drawn(s).looks.nodes[i].color).toBe(original)
+    })
+
+    it('分组快照不共享引用，忽略额外字段，兼容无分组收藏', () => {
+      const s = tree()
+      s.startSubgraph(['a', 'b'])
+      const legacy = s.saveSubgraph()!
+      const groups = [{ name: '__proto__', color: 3, nodes: ['b'], note: '关注', extra: 'private' }]
+      s.editSubgraph({ groups })
+      groups[0].nodes.push('a')
+      const saved = JSON.parse(JSON.stringify(s.saveSubgraph()))
+      const expected = [{ name: '__proto__', color: 3, nodes: ['b'], note: '关注' }]
+      expect(saved.groups).toEqual(expected)
+      const other = tree()
+      expect(other.restoreSubgraph(saved)?.groups).toEqual(expected)
+      saved.groups[0].nodes.length = 0
+      expect(other.subgraph?.groups).toEqual(expected)
+      expect(s.saveSubgraph()?.groups).toEqual(expected)
+      expect(other.restoreSubgraph(legacy)?.groups).toEqual([])
+      expect(other.saveSubgraph()).toEqual(legacy)
+    })
+
+    it('拒绝重复分组、非法注释、颜色越界和图外成员，失败时不覆盖工作区', () => {
+      const s = tree()
+      s.startSubgraph(['a', 'b', 'c'])
+      const g = { name: '甲', color: 1, nodes: ['a'] }
+      const h = { name: '乙', color: 2, nodes: ['b'] }
+      const before = s.editSubgraph({ groups: [g] })
+      for (const groups of [null, {}, [null], [g, g], [g, { ...h, color: 1 }], [g, { ...h, name: '甲' }],
+        [g, { ...h, nodes: ['a'] }], ...[
+          { nodes: [] }, { nodes: ['a', 'a'] }, { nodes: ['x'] }, { name: ' ' }, { name: 'a'.repeat(17) },
+          { note: 'a'.repeat(37) }, { note: 'a\nb' }, { note: 1 }, { color: 6 }, { color: -1 }, { color: 1.2 },
+        ].map(bad => [{ ...g, ...bad }])]) {
+        const input = { ...s.saveSubgraph(), groups }
+        expect(isSubgraphBookmark(input)).toBe(false)
+        expect(s.restoreSubgraph(input)).toBeNull()
+        expect(s.editSubgraph({ groups } as never)).toBeNull()
+        expect(s.subgraph).toBe(before)
+      }
+      expect(s.editSubgraph('undo')?.groups).toEqual([])
+    })
+
+    it('新建和扩展保留分层坐标；从平面重置再撤销时精确恢复手动排布和固定状态', () => {
+      const s = tree()
+      expect(s.startSubgraph(['a'])?.placement.mode).toBe('layered')
+      expect(s.editSubgraph('expand')?.placement.mode).toBe('layered')
+      expect(s.editSubgraph({ move: 'a', x: 4, z: -2 })).toBeNull()
+      expect(drawn(s).looks.flat).toBe(false)
+      s.editSubgraph('free')
+      s.editSubgraph({ move: 'a', x: 4, z: -2 })
+      const saved = s.saveSubgraph()
+      expect(s.editSubgraph('reset')).toMatchObject({ picking: true, placement: { mode: 'layered', pinned: [] } })
+      s.editSubgraph('undo')
+      expect(s.saveSubgraph()).toEqual(saved)
+      expect(drawn(s).looks.flat).toBe(true)
+    })
+
+    it('独立排布只使用成员之间的边；拖动更新连线、自动固定，切换和退出不污染全景坐标', () => {
+      const s = tree()
+      const i = indexOfNode(s, 'a')
+      const original = core(s).model!.layout.nodes.get('a')!
+      const { x, z } = original
+      const q = s.startSubgraph(['a', 'b', 'c'])!
+      expect(q.placement).toMatchObject({ mode: 'layered', pinned: [] })
+      expect(q.placement.positions).toHaveLength(3)
+      expect(new Set(q.placement.positions.map(String)).size).toBe(3)
+      expect(tree().startSubgraph(['a', 'b', 'c'])!.placement).toEqual(q.placement)
+      expect(s.editSubgraph('free')?.placement.mode).toBe('free')
+      expect(drawn(s).looks.flat).toBe(true)
+      const before = s.saveSubgraph()
+      const moved = s.editSubgraph({ move: 'a', x: 12, z: -5.5 })!
+      expect(moved.placement.pinned).toEqual(['a'])
+      expect(moved.placement.positions[0]).toEqual([12, -5.5])
+      expect(moved.placement.positions.slice(1)).toEqual(q.placement.positions.slice(1))
+      const looks = drawn(s).looks
+      expect(looks.nodes[i]).toMatchObject({ x: 12, z: -5.5 })
+      expect(looks.edges[0].a).toMatchObject({ x: 12, z: -5.5 })
+      expect(looks.edges[1].b).toMatchObject({ x: 12, z: -5.5 })
+      s.editSubgraph('undo')
+      expect(s.saveSubgraph()).toEqual(before)
+      s.editSubgraph({ move: 'a', x: 12, z: -5.5 })
+      for (const action of ['layered', 'pick'] as const) {
+        s.editSubgraph(action)
+        expect(drawn(s).looks.flat).toBe(false)
+        expect(drawn(s).looks.nodes[i]).toMatchObject({ x, z })
+        expect(s.editSubgraph({ move: 'a', x: 1, z: 2 })).toBeNull()
+        s.editSubgraph('free')
+        expect(drawn(s).looks.nodes[i]).toMatchObject({ x: 12, z: -5.5 })
+      }
+      s.clearExploration()
+      expect(original).toMatchObject({ x, z })
+      expect(drawn(s).looks.nodes[i]).toMatchObject({ x, z })
+      expect(drawn(s).looks.flat).toBe(false)
+    })
+
+    it('多选固定在扩展与重排时保持原位，取消固定后可重新布局；剪枝与撤销同步恢复位置', () => {
+      const s = tree()
+      s.startSubgraph(['a'])
+      s.editSubgraph('free')
+      s.editSubgraph('expand')
+      s.editSubgraph({ move: 'b', x: -30, z: 21 })
+      const pinned = s.editSubgraph({ pin: true })!.placement
+      expect(pinned.pinned).toEqual(['b', 'c'])
+      expect(s.editSubgraph('expand')!.placement.positions.slice(1, 3)).toEqual(pinned.positions.slice(1))
+      expect(s.editSubgraph('relayout')!.placement.positions.slice(1, 3)).toEqual(pinned.positions.slice(1))
+      s.editSubgraph({ select: ['b'] })
+      const before = s.saveSubgraph()
+      const pruned = s.editSubgraph('hide')!
+      expect(pruned.placement.pinned).toEqual(['c'])
+      expect(pruned.placement.positions[pruned.nodes.indexOf('c')]).toEqual(pinned.positions[2])
+      s.editSubgraph('undo')
+      expect(s.saveSubgraph()).toEqual(before)
+      s.editSubgraph({ pin: false, ids: ['b'] })
+      const next = s.editSubgraph('relayout')!.placement
+      expect(next.positions[1]).not.toEqual(pinned.positions[1])
+      expect(next.positions[2]).toEqual(pinned.positions[2])
+    })
+
+    it('保存位置与固定状态的独立副本，兼容仅有成员的分层书签；非法坐标、成员或模式不改变现场', async () => {
+      const s = tree()
+      s.startSubgraph([])
+      await expect(s.exportSubgraphImage()).resolves.toBeNull()
+      s.startSubgraph(['a', 'b'])
+      s.editSubgraph('free')
+      s.editSubgraph({ move: 'b', x: 0, z: -7 })
+      const saved = s.saveSubgraph()!
+      expect(saved.placement).toMatchObject({ mode: 'free', pinned: ['b'] })
+      const detached = JSON.parse(JSON.stringify(saved))
+      const fresh = tree()
+      expect(fresh.restoreSubgraph(detached)!.placement).toEqual(saved.placement)
+      detached.placement.positions[1][0] = 100
+      detached.placement.pinned.length = 0
+      fresh.setTheme({ scheme: 'light' })
+      expect(fresh.saveSubgraph()).toEqual(saved)
+      const live = fresh.subgraph
+      const corrupt = [
+        null, { positions: undefined }, { mode: 'other' }, { pinned: ['missing'] }, { pinned: ['a', 'a'] },
+        { positions: [[1, 2]] }, { positions: Array(2) }, { positions: [[0, 0], [1, 2, 3]] },
+        ...[NaN, Infinity, 1e20, null, '2'].map(x => ({ positions: [[0, 0], [x, 1]] })),
+      ]
+      for (const bad of corrupt) {
+        const input = { ...saved, placement: bad && { ...saved.placement, ...bad } }
+        expect(isSubgraphBookmark(input)).toBe(false)
+        expect(fresh.restoreSubgraph(input)).toBeNull()
+      }
+      expect(fresh.editSubgraph({ move: 'b', x: Infinity, z: 0 })).toBeNull()
+      expect(fresh.editSubgraph({ move: 'x', x: 0, z: 1 })).toBeNull()
+      expect(fresh.editSubgraph({ pin: true, ids: ['a', 'missing'] })).toBeNull()
+      expect(fresh.subgraph).toBe(live)
+      const legacy = { ...saved }
+      delete legacy.placement
+      expect(fresh.restoreSubgraph(legacy)?.placement.mode).toBe('layered')
+      expect(fresh.editSubgraph('free')!.placement.positions).toHaveLength(2)
+    })
+
+    it('切换回放、换图与销毁不保留子图或陈旧下标', () => {
+      const s = tree()
+      const path = s.use(pathPlugin())
+      path.play(['a', 'b'])
+      s.startSubgraph(['a'])
+      expect(s.view.path).toBeNull()
+      path.play(['a', 'b'])
+      expect(s.subgraph).toBeNull()
+      s.startSubgraph(['c'])
+      s.setData(small(2))
+      expect(s.subgraph).toBeNull()
+      expect(s.editSubgraph('undo')).toBeNull()
+      s.startSubgraph(['c:order'])
+      s.dispose()
+      expect(s.startSubgraph()).toBeNull()
+      expect(s.saveSubgraph()).toBeNull()
+    })
+  })
+
+  it('按跳数取前三条无环路径，平行边可区分；切换只画当前路径并复用候选', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    const source = 'c:customer', target = 'c:product'
+    data.relations = [
+      { id: 'via', source, target: 'c:order', type: 'alpha' },
+      { id: 'end', source: 'c:order', target, type: 'beta' },
+      { id: 'first', source, target, type: 'alpha', label: '第一条' },
+      { id: 'parallel', source, target, type: 'alpha', label: '第二条' },
+      { id: 'cycle', source: 'c:order', target: source, type: 'beta' },
+    ]
+    s.setData(data)
+    s.select(source)
+    const events = vi.fn()
+    s.on('explore', events)
+    const result = s.findPath(target)!
+    expect(s.explorationTypes.get('alpha')).toBe('alpha')
+    expect(result.pathIndex).toBe(0)
+    expect(result.paths.map(p => p.slice(1).map(n => n.via?.id))).toEqual([['first'], ['parallel'], ['via', 'end']])
+    expect(edgeIds(s)).toEqual(['first'])
+    const alt = s.selectPath(1)!
+    expect(alt.paths).toBe(result.paths)
+    expect(alt.nodes).toBe(result.paths[1])
+    expect(edgeIds(s)).toEqual(['parallel'])
+    for (const i of [-1, 1.5, 3]) expect(s.selectPath(i)).toBeNull()
+    expect(s.exploration).toBe(alt)
+    expect(events).toHaveBeenCalledTimes(2)
+    expect(events).toHaveBeenLastCalledWith(alt)
+    s.setTheme({ scheme: 'light' })
+    s.setLocale('zh-CN')
+    expect(s.exploration?.pathIndex).toBe(1)
+    expect(edgeIds(s)).toEqual(['parallel'])
+    const margin = () => (calls.filter(c => c.name === 'fit').at(-1)!.args[1] as { margin: number }).margin
+    const regular = margin()
+    core(s).renderer.height = 568
+    core(s).renderer.rig.fitHeight = 0.3
+    expect(s.selectPath(2)!.nodes.map(n => n.id)).toEqual([source, 'c:order', target])
+    expect(margin()).toBeGreaterThan(regular)
+    expect(edgeIds(s)).toEqual(['via', 'end'])
+    expect(s.selected).toBe(source)
+    const self = s.findPath(source)!
+    expect(self.paths).toEqual([[self.nodes[0]]])
+    expect(self.pathIndex).toBe(0)
+    s.clearExploration()
+    expect(s.selectPath(0)).toBeNull()
+  })
+
+  function branches() {
+    const s = new Strata(host)
+    const data = small(2)
+    data.nodes.push({ id: 'via', layer: 'onto', label: '中转' })
+    data.relations = [
+      { id: 'ab', source: 'c:customer', target: 'c:order', type: 'a' },
+      { id: 'bd', source: 'c:order', target: 'c:product', type: 'a' },
+      { id: 'ac', source: 'c:customer', target: 'c:order_line', type: 'b' },
+      { id: 'cd', source: 'c:order_line', target: 'c:product', type: 'b' },
+      { id: 'bx', source: 'c:order', target: 'via', type: 'a' },
+      { id: 'xd', source: 'via', target: 'c:product', type: 'a' },
+      { id: 'extra', source: 'via', target: 'c:order_line', type: 'a' },
+    ]
+    s.setData(data)
+    s.select('c:customer')
+    s.findPath('c:product', { direction: 'outgoing' })
+    return s
+  }
+
+  it('叠加只画三条路径的并集，共用段只画一次；换路线复用镜头、成员索引和序号缓冲', () => {
+    const s = branches()
+    const original = s.exploration!
+    const events = vi.fn()
+    s.on('explore', events)
+    const result = s.comparePaths()!
+    const comparison = result.comparison!
+    expect(result.paths).toBe(original.paths)
+    expect(result.nodes).toBe(original.nodes)
+    expect(comparison).toMatchObject({ sharedNodes: 3, sharedEdges: 1 })
+    expect(new Set([comparison.sharedColor, ...comparison.colors]).size).toBe(4)
+    expect(comparison.steps[2]).toEqual([
+      { node: [0, 1, 2], edge: [] },
+      { node: [0, 2], edge: [0, 2] },
+      { node: [2], edge: [2] },
+      { node: [0, 1, 2], edge: [2] },
+    ])
+    expect(edgeIds(s)).toEqual(['ab', 'bd', 'ac', 'cd', 'bx', 'xd'])
+    const fits = () => calls.filter(c => c.name === 'fit')
+    expect(fits().at(-1)?.args[0]).toHaveLength(5)
+    const n = fits().length
+    const rank = core(s).state.scope!.rank
+    const { looks, ids } = drawn(s)
+    expect(ids).toHaveLength(5)
+    expect(looks.edges[0].colorA).toBe(comparison.sharedColor)
+    expect(looks.edges[1].colorB).toBe(comparison.colors[0])
+    expect(looks.edges[2].colorA).toBe(comparison.colors[1])
+    expect(looks.edges[4].colorA).toBe(comparison.colors[2])
+    expect(looks.nodes[indexOfNode(s, 'c:order')].color).toBe(comparison.sharedColor)
+    expect(looks.nodes[indexOfNode(s, 'via')]).toMatchObject({ color: comparison.colors[2], step: 0 })
+    const switched = s.selectPath(1)!
+    expect(switched.comparison).toBe(comparison)
+    expect(switched.nodes).toBe(original.paths[1])
+    expect(core(s).state.scope!.rank).toBe(rank)
+    expect(fits()).toHaveLength(n)
+    expect(drawn(s).looks.nodes[indexOfNode(s, 'c:order')].step).toBe(0)
+    expect(drawn(s).looks.nodes[indexOfNode(s, 'c:order_line')].step).toBe(2)
+    expect(s.comparePaths()).toBe(switched)
+    expect(events).toHaveBeenCalledTimes(2)
+    const single = s.comparePaths(false)!
+    expect(single.pathIndex).toBe(1)
+    expect(single.comparison).toBeUndefined()
+    expect(edgeIds(s)).toEqual(['ac', 'cd'])
+    expect(fits().at(-1)?.args[0]).toHaveLength(3)
+    expect(events).toHaveBeenLastCalledWith(single)
+    expect(s.comparePaths()?.comparison).toBe(comparison)
+  })
+
+  it('换主题、语言和筛选后重建对比；候选不足、等待终点和退出探索不残留叠加', () => {
+    const s = branches()
+    const dark = s.comparePaths()!.comparison!
+    s.selectPath(2)
+    s.setLocale('zh-CN')
+    s.setTheme({ scheme: 'light', palette: ['#123456'] })
+    const light = s.exploration!.comparison!
+    expect(s.exploration?.pathIndex).toBe(2)
+    expect(light.sharedColor).not.toBe(dark.sharedColor)
+    expect(new Set([light.sharedColor, ...light.colors]).size).toBe(4)
+    expect(drawn(s).looks.edges[0].colorA).toBe(light.sharedColor)
+    const pair = s.findPath('c:product', { direction: 'outgoing', types: ['a'] })!
+    expect(pair.pathIndex).toBe(0)
+    expect(pair.comparison?.colors).toHaveLength(2)
+    expect(edgeIds(s)).toEqual(['ab', 'bd', 'bx', 'xd'])
+    const one = s.findPath('c:product', { types: ['b'] })!
+    expect(one.comparison).toBeUndefined()
+    expect(s.comparePaths()).toBeNull()
+    expect(s.exploration).toBe(one)
+    expect(edgeIds(s)).toEqual(['ac', 'cd'])
+    s.findPath()
+    expect(s.comparePaths()).toBeNull()
+    s.focusNeighborhood(2)
+    expect(s.comparePaths()).toBeNull()
+    s.clearExploration()
+    expect(s.comparePaths()).toBeNull()
+    expect(core(s).state.scope).toBeUndefined()
+  })
+
+  it('同端点平行边和反向边分别着色和错开，退出对比清除偏移', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    const source = 'c:customer', target = 'c:order'
+    data.relations = [
+      { id: 'first', source, target },
+      { id: 'last', source, target },
+      { id: 'reverse', source: target, target: source },
+    ]
+    s.setData(data)
+    s.select(source)
+    s.findPath(target)
+    const cmp = s.comparePaths()!.comparison!
+    expect(cmp).toMatchObject({ sharedNodes: 2, sharedEdges: 0 })
+    expect(cmp.steps.map(p => p[1].edge)).toEqual([[0], [1], [2]])
+    const lines = drawn(s).looks.edges
+    expect(lines.map(e => e.colorA)).toEqual(cmp.colors)
+    expect(new Set([lines[0].bend, lines[1].bend, -lines[2].bend!]).size).toBe(3)
+    expect(s.selectPath(2)?.nodes[1].via?.reversed).toBe(true)
+    s.comparePaths(false)
+    expect(edgeIds(s)).toEqual(['reverse'])
+    expect(drawn(s).looks.edges.every(e => e.bend === undefined)).toBe(true)
+  })
+
+  it('路径书签可以跨实例恢复关系过滤、对比及当前路线，不包含名称、属性或样式', () => {
+    const s = branches()
+    s.findPath('c:product', { direction: 'outgoing', types: ['a'], containment: false })
+    s.comparePaths()
+    const original = s.selectPath(1)!
+    const saved = s.savePath()!
+    expect(saved).toMatchObject({ version: 1, active: 1, paths: [expect.any(Array), expect.any(Array)] })
+    expect(JSON.stringify(saved)).not.toMatch(/中转|顾客|商品|attrs|label|color/)
+    const copy = JSON.parse(JSON.stringify(saved))
+    expect(isPathBookmark(copy)).toBe(true)
+    saved.paths[1][0][0] = 'changed'
+    expect(s.exploration).toEqual(original)
+    const other = branches()
+    other.select('via')
+    const restored = other.restorePath(copy)!
+    expect(restored.nodes).toEqual(original.nodes)
+    expect(restored.filter).toEqual(original.filter)
+    expect(restored.comparison?.steps).toEqual(original.comparison?.steps)
+    expect(other.selected).toBe('c:customer')
+    expect(other.savePath()).toEqual(copy)
+    expect(edgeIds(other)).toEqual(['ab', 'bd', 'bx', 'xd'])
+  })
+
+  it('单条收藏按实际关系恢复，不依赖候选下标；平行关系消失时不误选', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    const source = 'c:customer', target = 'c:order'
+    data.relations = [{ id: 'first', source, target }, { id: 'second', source, target }]
+    s.setData(data)
+    s.select(source)
+    s.findPath(target)
+    s.selectPath(1)
+    const single = s.savePath()!
+    expect(single.paths).toHaveLength(1)
+    expect(JSON.stringify(single)).not.toContain('first')
+    s.comparePaths()
+    const both = s.savePath()!
+    s.setData({ ...data, relations: data.relations.slice().reverse() })
+    expect(s.restorePath(single)).toMatchObject({ pathIndex: 0, comparison: undefined })
+    expect(edgeIds(s)).toEqual(['second'])
+    const restored = s.restorePath(both)!
+    expect(restored.nodes[1].via?.id).toBe('second')
+    expect(s.savePath()).toEqual(both)
+    s.setTheme({ scheme: 'light' })
+    expect(s.savePath()).toEqual(both)
+    s.setData({ ...data, relations: [data.relations[0]] })
+    s.select('c:product')
+    expect(s.restorePath(single)).toBeNull()
+    expect(s.restorePath(both)).toBeNull()
+    expect(s.selected).toBe('c:product')
+  })
+
+  it('跨层字段路径恢复展开和图层显隐，显式保留包含线、无类型与入向关系', () => {
+    const s = new Strata(host, { hidden: ['metric'] })
+    s.setData(small(3))
+    s.expand('tbl:orders')
+    s.select('fld:orders.id')
+    const q = s.findPath('c:customer', { direction: 'incoming', types: [null, 'maps-to'], containment: true })!
+    const saved = s.savePath()!
+    expect(saved).toMatchObject({ hidden: ['metric'], expanded: ['tbl:orders'], source: 'fld:orders.id' })
+    s.setExpanded([])
+    s.setLayerVisible('metric', true)
+    s.setLayerVisible('onto', false)
+    const restored = s.restorePath(saved)!
+    expect(restored.nodes).toEqual(q.nodes)
+    expect(restored.filter).toEqual(q.filter)
+    expect(s.view.hidden).toEqual(['metric'])
+    expect(s.expanded).toEqual(['tbl:orders'])
+    s.findPath('tbl:orders', { types: [], containment: true })
+    const parent = s.savePath()!
+    s.setExpanded([])
+    expect(s.restorePath(parent)!.nodes[1].via).toMatchObject({ kind: 'contain', reversed: true })
+  })
+
+  it('外部书签校验版本、类型、方向、图层和步骤身份；失败时不改变选中和原探索', () => {
+    const s = branches()
+    const before = s.comparePaths()!
+    const saved = s.savePath()!
+    const view = s.view
+    const events = vi.fn()
+    s.on('explore', events)
+    for (const invalid of [
+      null, {}, 'bad', { ...saved, version: 2 }, { ...saved, active: 3 }, { ...saved, active: 0.5 },
+      { ...saved, paths: [] }, { ...saved, paths: Array(1) }, { ...saved, paths: [[], [], [], []] }, { ...saved, paths: [[['id', null]]] },
+      { ...saved, filter: { ...saved.filter, direction: 'forward' } },
+      { ...saved, filter: { ...saved.filter, types: [{}] } }, { ...saved, hidden: [1] },
+      { ...saved, filter: { ...saved.filter, containment: 1 } },
+    ]) {
+      expect(isPathBookmark(invalid)).toBe(false)
+      expect(s.restorePath(invalid)).toBeNull()
+    }
+    for (const stale of [
+      { ...saved, source: 'unknown' }, { ...saved, target: 'missing' },
+      { ...saved, hidden: ['onto'] }, { ...saved, hidden: ['missing'] }, { ...saved, expanded: ['missing'] },
+      { ...saved, paths: [saved.paths[0], saved.paths[0]] }, { ...saved, filter: { ...saved.filter, types: [] } },
+    ]) expect(s.restorePath(stale)).toBeNull()
+    expect(s.exploration).toBe(before)
+    expect(s.view).toEqual(view)
+    expect(events).not.toHaveBeenCalled()
+  })
+
+  it('非路径、未找到结果和已销毁状态不能收藏或导出', async () => {
+    const s = branches()
+    const saved = s.savePath()
+    for (const action of [() => s.focusNeighborhood(2), () => s.findPath(), () => s.findPath('c:product', { types: [] }), () => s.dispose()]) {
+      action()
+      expect(s.savePath()).toBeNull()
+      await expect(s.exportPathImage()).resolves.toBeNull()
+    }
+    expect(s.restorePath(saved)).toBeNull()
+  })
+
+  it('每一步都按原始方向与类型筛选，未指定类型、跨层上卷和包含边可独立选择', () => {
+    const s = new Strata(host)
+    s.setData(small(2))
+    const from = 'c:customer', to = 'tbl:orders'
+    s.select(from)
+    expect(new Set(s.explorationTypes.keys())).toEqual(new Set([null, 'fk', 'maps-to']))
+    const types = [null, 'maps-to']
+    const forward = s.findPath(to, { direction: 'outgoing', types })!
+    expect(forward.nodes.map(n => n.id)).toEqual([from, 'c:order', to])
+    expect(forward.nodes[2].via).toMatchObject({ type: 'maps-to', reversed: false })
+    types.pop()
+    expect(forward.filter.types).toEqual([null, 'maps-to'])
+    expect(s.findPath(to, { direction: 'outgoing', types })).toMatchObject({ paths: [], pathIndex: -1, nodes: [] })
+    expect(s.selectPath(0)).toBeNull()
+    expect(core(s).state.scope).toBeUndefined()
+    expect(s.findPath(to, { direction: 'incoming' })!.paths).toEqual([])
+    expect(s.findPath(to, { types: ['fk', 'maps-to'] })!.nodes.map(n => n.id)).toEqual([from, 'tbl:customers', to])
+    expect(s.findPath(to, { types: ['fk', 'maps-to'], direction: 'outgoing' })!.nodes).toEqual([])
+    s.select(to)
+    const reverse = s.findPath(from, { direction: 'incoming', types: [null, 'maps-to'] })!
+    expect(reverse.nodes.slice(1).map(n => [n.id, n.via?.reversed])).toEqual([['c:order', true], [from, true]])
+    s.expand(to)
+    s.select(to)
+    expect(s.explorationTypes.has(undefined)).toBe(true)
+    const field = 'fld:orders.id'
+    expect(s.findPath(field, { types: [] })!.nodes).toEqual([])
+    expect(s.findPath(field, { containment: false, direction: 'outgoing' })!.paths).toEqual([])
+    expect(s.findPath(field, { types: [], containment: true, direction: 'outgoing' })!.nodes[1].via?.kind).toBe('contain')
+    s.setLayerVisible('table', false)
+    expect([...s.explorationTypes.keys()]).toEqual([null])
+  })
+
+  it('有向邻域只画允许的边，不把可见端点之间的反向或异类平行边补回来', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    const source = 'c:customer', target = 'c:order'
+    data.relations = [
+      { id: 'out', source, target, type: 'a' },
+      { id: 'other', source, target, type: 'b' },
+      { id: 'in', source: target, target: source, type: 'a' },
+      { id: 'next', source: target, target: 'c:product', type: 'a' },
+    ]
+    s.setData(data)
+    s.select(source)
+    const local = s.focusNeighborhood(2, { types: ['a'], direction: 'outgoing' })!
+    expect(local.nodes.map(n => n.id)).toEqual([source, target, 'c:product'])
+    expect(edgeIds(s)).toEqual(['out', 'next'])
+    expect(s.focusNeighborhood(2, { types: ['a'], direction: 'incoming' })!.nodes[1].via?.reversed).toBe(true)
+    expect(edgeIds(s)).toEqual(['in'])
+    s.focusNeighborhood(1, { types: ['a'] })
+    expect(edgeIds(s)).toEqual(['out', 'in'])
+    expect(s.selectPath(0)).toBeNull()
+    s.focusNeighborhood(2, { types: [] })
+    expect(drawn(s).ids).toEqual([source])
+    expect(edgeIds(s)).toEqual([])
+  })
+
+  it('密集环路搜索有上限，只返回已找到的简单路径，不把耗尽预算误报成断开', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    const source = 'c:customer', junction = 'c:order_line', target = 'c:order'
+    data.relations = [{ source, target: junction }, { source: junction, target }]
+    const clique = [junction]
+    for (let i = 0; i < 10; i++) {
+      const id = 'extra' + i
+      data.nodes.push({ id, layer: 'onto', label: id })
+      for (const other of clique) data.relations.push({ source: other, target: id })
+      clique.push(id)
+    }
+    s.setData(data)
+    s.select(source)
+    const result = s.findPath(target)!
+    expect(result.limited).toBe(true)
+    expect(result.paths).toHaveLength(1)
+    expect(result.nodes.map(n => n.id)).toEqual([source, junction, target])
+    expect(s.findPath('c:product')).toMatchObject({ paths: [], limited: false })
+    s.select(junction)
+    expect(s.findPath(target)?.limited).toBe(false)
+  })
+
+  it('不通过隐藏层、穿透线和折叠节点抄近路，无路径可重试，孤立点仍能聚焦', () => {
+    const s = new Strata(host, { hidden: ['onto'] })
+    s.setData(small(3))
+    s.select('m:gmv')
+    expect(s.findPath('c:order')).toBeNull()
+    expect(s.findPath('missing')).toBeNull()
+    expect(s.searchNodes('订单', { visibleOnly: true })).toEqual([])
+    expect(s.searchNodes('customer_id', { visibleOnly: true })).toEqual([])
+    expect(s.focusNeighborhood(2)!.nodes.map(n => n.id)).toEqual(['m:gmv', 'm:aov'])
+    expect(drawn(s).looks.extra.bridges).toEqual([])
+    expect(s.findPath('tbl:orders')).toMatchObject({ target: 'tbl:orders', nodes: [] })
+    expect(core(s).state.scope).toBeUndefined()
+    expect(s.findPath('m:aov')!.nodes).toHaveLength(2)
+    s.setLayerVisible('onto', true)
+    expect(s.exploration).toBeNull()
+    expect(s.findPath('tbl:orders')!.nodes.map(n => n.id)).toEqual(['m:gmv', 'c:order', 'tbl:orders'])
+    expect(s.findPath('fld:orders.id')).toBeNull()
+    s.expand('tbl:orders')
+    expect(s.exploration).toBeNull()
+    s.select('tbl:orders')
+    expect(s.findPath('fld:orders.id')!.nodes[1].via).toMatchObject({ kind: 'contain', reversed: false })
+    s.setData({ ...small(2), relations: [] })
+    expect(s.exploration).toBeNull()
+    s.select('c:product')
+    expect(s.focusNeighborhood(1)!.nodes).toHaveLength(1)
+    expect(drawn(s).ids).toEqual(['c:product'])
+  })
+
+  it('在图上点终点时保留起点；换语言、主题更新详情，回放和模式接管退出局部图', () => {
+    const s = new Strata(host)
+    const path = s.use(pathPlugin())
+    const data = small(2)
+    data.nodes[0].label = { en: 'Buyer', 'zh-CN': '买家' }
+    s.setData(data)
+    s.select('c:order')
+    primeLooks(s)
+    const select = vi.fn()
+    s.on('select', select)
+    expect(s.findPath(null, { direction: 'outgoing', types: [null] })).toMatchObject({ source: 'c:order', target: null, nodes: [] })
+    picked = indexOfNode(s, 'c:customer')
+    canvasOf(s).fire('pointerdown')
+    canvasOf(s).fire('pointerup')
+    expect(s.exploration).toMatchObject({ target: 'c:customer', paths: [], filter: { direction: 'outgoing', types: [null] } })
+    expect(s.findPath()).toMatchObject({ source: 'c:order', target: null, nodes: [] })
+    picked = indexOfNode(s, 'c:customer')
+    canvasOf(s).fire('pointerdown')
+    canvasOf(s).fire('pointerup')
+    expect(select).not.toHaveBeenCalled()
+    expect(s.exploration).toMatchObject({ source: 'c:order', target: 'c:customer' })
+    s.setLocale('zh-CN')
+    s.setTheme({ scheme: 'light' })
+    expect(s.exploration?.nodes[1].label).toBe('买家')
+    expect(s.exploration?.nodes[1].color).toBe(s.nodeDetails('c:customer')!.color)
+    path.play(['c:order', 'tbl:orders'])
+    expect(s.exploration).toBeNull()
+    path.clear()
+    s.select('c:order')
+    s.focusNeighborhood(2)
+    const ctx = s.use({ name: 'test', install: ctx => ctx })
+    const model = ctx.model!
+    const handle = ctx.takeOver({ model, base: model.renderer, looks: () => { throw new Error('unused') } })
+    expect(s.exploration).toBeNull()
+    expect(s.focusNeighborhood(1)).toBeNull()
+    expect(s.findPath('c:customer')).toBeNull()
+    handle.release()
+    s.dispose()
+    expect(s.findPath('c:customer')).toBeNull()
+  })
+})
+
+describe('节点搜索和定位', () => {
+  it('全名、ID 优先，支持不连续匹配、跨字段查询、图层筛选和条数上限；搜索不改变视图', () => {
+    const s = new Strata(host)
+    s.setData(small(3))
+    const before = s.view
+    expect(s.searchNodes('订单')[0].id).toBe('c:order')
+    expect(s.searchNodes('  ＴＢＬ:ORDERS  ')[0].id).toBe('tbl:orders')
+    expect(s.searchNodes('订细')[0].id).toBe('c:order_line')
+    expect(s.searchNodes('物理表 custid')[0]).toMatchObject({ id: 'fld:orders.customer_id', folded: true, parentLabel: 'orders' })
+    expect(s.searchNodes('销售', { layer: 'onto' }).map(n => n.id)).toContain('c:order')
+    expect(s.searchNodes('订', { limit: 1 })).toHaveLength(1)
+    expect(s.searchNodes('订', { layer: 'unknown' })).toEqual([])
+    expect(s.searchNodes('订', { limit: 0 })).toEqual([])
+    expect(s.searchNodes('  ')).toEqual([])
+    expect(s.view).toEqual(before)
+  })
+
+  it('定位隐藏层的字段，一次展开祖先，主角和邻居高亮随选择走；返回时恢复选中、折叠和隐藏', () => {
+    const s = new Strata(host, { hidden: ['table'] })
+    s.setData(small(2))
+    s.select('c:order')
+    const before = s.view
+    expect(s.searchNodes('customer_id')[0]).toMatchObject({ hidden: true, folded: true, limited: false })
+    const select = vi.fn()
+    s.on('select', select)
+    const restore = s.locateNode('fld:orders.customer_id')!
+    expect(s.hero.id).toBe('table')
+    expect(s.expanded).toEqual(['tbl:orders'])
+    expect(s.selected).toBe('fld:orders.customer_id')
+    expect(select).toHaveBeenCalledOnce()
+    expect(select.mock.calls[0][0]).toMatchObject({ source: 'api', pointer: null })
+    const c = (s as unknown as { core: Core }).core
+    const looks = c.styler!.resolve(c.state)
+    expect(looks.nodes[c.state.selected].ring).not.toBeNull()
+    const neighbor = looks.nodes[indexOfNode(s, 'c:order')]
+    expect(neighbor.label?.full).toBe(true)
+    expect(neighbor.intensity).toBeGreaterThan(looks.nodes[indexOfNode(s, 'c:product')].intensity)
+    const pos = c.model!.layout.nodes.get(s.selected!)!
+    expect(calls.filter(x => x.name === 'fit').at(-1)?.args[0]).toEqual([[pos.x, 0.45, pos.z]])
+    expect(s.searchNodes('customer_id')[0]).toMatchObject({ hidden: false, folded: false })
+    restore()
+    restore()
+    expect(select).toHaveBeenCalledTimes(2)
+    expect(s.view).toEqual(before)
+  })
+
+  it('从叠看定位到其他层，返回时恢复叠看机位和主次，不改变主角的家', () => {
+    const s = new Strata(host, { hero: 'onto' })
+    s.setData(small(2))
+    s.shot('top', { duration: 0 })
+    const c = (s as unknown as { core: Core }).core
+    const home = c.hero.home
+    const restore = s.locateNode('tbl:orders')!
+    expect(c.overlay).toBe(false)
+    expect(s.hero.id).toBe('table')
+    expect(c.hero.home).toBe(home)
+    restore()
+    expect(c.overlay).toBe(true)
+    expect(c.framing).toBe('top')
+    expect(s.hero.id).toBe('onto')
+    expect(calls.filter(x => x.name === 'fly').at(-1)?.args[0]).toMatchObject({ fov: 21 })
+  })
+
+  it('嵌套字段展开完整祖先链；超出 childLimit 不定位到错误的祖先', () => {
+    const data = small(2)
+    data.nodes.push(
+      { id: 'detail', label: '详细信息', parent: 'fld:orders.id', layer: 'table' },
+      { id: 'capped', label: '隐藏字段', parent: 'tbl:orders', layer: 'table' },
+    )
+    const s = new Strata(host, { childLimit: 2, hidden: ['table'] })
+    s.setData(data)
+    const before = s.view
+    expect(s.searchNodes('隐藏字段')[0].limited).toBe(true)
+    expect(s.locateNode('capped')).toBeNull()
+    expect(s.locateNode('missing')).toBeNull()
+    expect(s.view).toEqual(before)
+    expect(s.locateNode('detail')).toBeTypeOf('function')
+    expect(s.selected).toBe('detail')
+    expect(s.expanded.sort()).toEqual(['fld:orders.id', 'tbl:orders'])
+    expect(s.nodeDetails('tbl:orders')).toMatchObject({ expanded: true, limited: 1 })
+    expect(s.nodeDetails('capped')).toBeNull()
+  })
+
+  it('语言和数据变化使旧索引失效；恢复函数不能跨数据、接管模式和销毁', () => {
+    const s = new Strata(host)
+    const data = small(2)
+    data.nodes[0].label = { en: 'Buyer', 'zh-CN': '买家' }
+    s.setData(data)
+    expect(s.searchNodes('buyer')[0].id).toBe(data.nodes[0].id)
+    s.setLocale('zh-CN')
+    expect(s.searchNodes('买家')[0].label).toBe('买家')
+    expect(s.searchNodes('buyer')).toEqual([])
+    const restore = s.locateNode('tbl:orders')!
+    s.setData(small(3))
+    s.select('m:gmv')
+    restore()
+    expect(s.selected).toBe('m:gmv')
+    expect(s.searchNodes('买家')).toEqual([])
+    const ctx = s.use({ name: 'test', install: ctx => ctx })
+    const model = ctx.model!
+    const handle = ctx.takeOver({ model, base: model.renderer, looks: () => { throw new Error('unused') } })
+    expect(s.searchNodes('订单')).toEqual([])
+    expect(s.nodeDetails('c:order')).toBeNull()
+    expect(s.locateNode('c:order')).toBeNull()
+    handle.release()
+    expect(s.nodeDetails('c:order')?.label).toBe('订单')
+    s.dispose()
+    expect(s.nodeDetails('c:order')).toBeNull()
+    expect(s.searchNodes('订单')).toEqual([])
+    expect(s.locateNode('c:order')).toBeNull()
+  })
+})
+
+describe('重叠节点的选择', () => {
+  function setup() {
+    const s = new Strata(host)
+    s.setData(small(2))
+    const c = (s as unknown as { core: Core }).core
+    const ids = ['c:order', 'tbl:orders']
+    const hits = ids.map(id => ({ index: indexOfNode(s, id), x: 105, y: 210, radius: 4 }))
+    vi.mocked(c.renderer.overlaps).mockReturnValue(hits)
+    picked = hits[0].index
+    primeLooks(s)
+    for (const hit of hits) c.looks!.nodes[hit.index] = { visible: true, alpha: 1, color: '#eee' } as NonNullable<Core['looks']>['nodes'][number]
+    const click = () => {
+      const e = { pointerId: 2, pointerType: 'touch', clientX: 104, clientY: 212 }
+      canvasOf(s).fire('pointerdown', e)
+      canvasOf(s).fire('pointerup', e)
+    }
+    const events: SelectInfo[] = []
+    s.on('select', e => events.push(e))
+    return { s, c, click, ids, events }
+  }
+
+  it('未订阅时不收集候选；订阅后延迟到确认才选中，保留原坐标和点击语义', () => {
+    const { s, c, click, ids, events } = setup()
+    click()
+    expect(c.renderer.overlaps).not.toHaveBeenCalled()
+    expect(events[0].node?.id).toBe(ids[0])
+    const requests: (OverlapInfo | null)[] = []
+    s.on('overlap', v => requests.push(v))
+    click()
+    expect(events).toHaveLength(1)
+    const req = requests[0]!
+    expect(req.candidates.map(n => n.id)).toEqual(ids)
+    expect(req.candidates[1]).toMatchObject({ layer: 'table', color: '#eee', x: 105, y: 210 })
+    req.preview({} as HTMLCanvasElement)
+    expect(c.renderer.preview).toMatchObject({ x: 104, y: 212, zoom: 3 })
+    canvasOf(s).fire('pointermove', { clientX: 500 })
+    req.choose(ids[1])
+    req.choose(ids[0])
+    expect(c.renderer.preview).toBeNull()
+    expect(requests[1]).toBeNull()
+    expect(events).toHaveLength(2)
+    expect(events[1]).toMatchObject({ source: 'pointer', node: { id: ids[1] }, pointer: { x: 104, y: 212, hit: ids[1] } })
+    click()
+    requests[2]!.choose(ids[1])
+    expect(events[2]).toMatchObject({ node: null, pointer: { hit: ids[1] } })
+  })
+
+  it('接管模式处理被选中的候选，交还以后不能用旧下标选中全景', () => {
+    const { s, c, click, ids, events } = setup()
+    const ctx = s.use({ name: 'mode', install: ctx => ctx })
+    const model = ctx.model!
+    const select = vi.fn()
+    const mode = ctx.takeOver({ model, base: model.renderer, looks: () => c.looks!, select })
+    const requests: OverlapInfo[] = []
+    s.on('overlap', req => { if (req) requests.push(req) })
+    click()
+    requests[0].choose(ids[1])
+    expect(select).toHaveBeenCalledWith(indexOfNode(s, ids[1]))
+    expect(events[0].pointer?.hit).toBe(ids[1])
+    click()
+    mode.release()
+    requests[1].choose(ids[0])
+    expect(events).toHaveLength(1)
+    expect(s.selected).toBeNull()
+  })
+
+  it('取消、换数据、隐藏层、重复点击、退订和销毁都使旧确认失效', () => {
+    for (const action of ['cancel', 'data', 'hidden', 'click', 'off', 'dispose']) {
+      const { s, click, events, ids } = setup()
+      const requests: (OverlapInfo | null)[] = []
+      const off = s.on('overlap', e => requests.push(e))
+      click()
+      const req = requests[0]!
+      if (action === 'cancel') req.choose(null)
+      if (action === 'data') s.setData(small(2))
+      if (action === 'hidden') s.setLayerVisible('table', false)
+      if (action === 'click') click()
+      if (action === 'off') off()
+      if (action === 'dispose') s.dispose()
+      const count = events.length
+      req.choose(ids[1])
+      expect(events, action).toHaveLength(count)
+      s.dispose()
+    }
   })
 })
 
@@ -332,6 +1520,31 @@ describe('setTheme', () => {
 })
 
 describe('注入布局', () => {
+  it('外部 JSON 缺失列表：保留当前图和选中，不调用布局提供者', () => {
+    const layout = vi.fn(() => null)
+    const s = new Strata(host, { layout })
+    const data = small(2)
+    s.setData(data)
+    s.select('tbl:orders')
+    const view = s.view
+    expect(s.setData(JSON.parse('{"version":2}'))).toMatchObject([{ level: 'error', code: 'invalid-shape' }])
+    expect(s.data).toBe(data)
+    expect(s.view).toEqual(view)
+    expect(layout).toHaveBeenCalledTimes(1)
+  })
+
+  it('无效半径、越界或与指定基准层不符的缓存不参与绘制，改用重新计算的布局', () => {
+    const data = small(2)
+    const full = layoutStrata(resolvedOf(data), { anchor: 'onto' })
+    for (const cached of [{ ...full, radii: [NaN, 10] }, { ...full, anchor: 6 }, { ...full, anchor: 1 }]) {
+      const s = new Strata(host, { anchor: 'onto', layout: () => cached })
+      expect(s.setData(data)).toMatchObject([{ level: 'warning', code: 'layout-incomplete' }])
+      const actual = (s as unknown as { core: { expansion: { baseLayout: StrataLayout } } }).core.expansion.baseLayout
+      expect(actual).toEqual(full)
+      s.dispose()
+    }
+  })
+
   it('用注入的布局；headless 算好、存成 JSON、拿回来的也行', () => {
     const json = JSON.parse(JSON.stringify(layoutToJSON(layoutStrata(resolvedOf(small(2)), { radius: 26, anchor: 'onto' }))))
     const cached = layoutFromJSON(json)
@@ -446,6 +1659,21 @@ describe('看变化插件的接口', async () => {
     s.setTheme({ diffScheme: 'light' })
     await entered
     expect(diff.active).toBe(true)
+  })
+
+  it('路径：收起的相邻字段共享一次访问，展开和隐藏后进度仍能对应到原步骤', () => {
+    const s = new Strata(host)
+    const path = s.use(pathPlugin())
+    s.setData(small(2))
+    path.play(['c:order', 'fld:orders.id', 'fld:orders.customer_id', 'c:order'])
+    expect(path.progress).toMatchObject({ ids: ['c:order', 'tbl:orders', 'c:order'], stepIndices: [0, 1, 1, 2] })
+    s.expand('tbl:orders')
+    expect(path.progress.ids).toEqual(path.ids)
+    expect(path.progress.stepIndices).toBeUndefined()
+    s.setLayerVisible('table', false)
+    expect(path.progress).toMatchObject({ ids: ['c:order', 'c:order'], stepIndices: [0, -1, -1, 1] })
+    path.clear()
+    expect(path.progress).toEqual({ ids: [], reached: 0 })
   })
 
   it('路径：程序清掉选中不会停下这一趟，点在空白处才停', () => {
@@ -1205,7 +2433,7 @@ describe('按另一个分组着色（colorBy）', () => {
   })
 })
 
-describe('画布看不见时循环停下', () => {
+describe('按需渲染和暂停恢复', () => {
   /** 排着的帧（rAF 的回调）、取消过的编号 */
   let frames: ((t: number) => void)[] = []
   let cancelled: number[] = []
@@ -1245,14 +2473,273 @@ describe('画布看不见时循环停下', () => {
     return frames.length > n
   }
   const loopOf = (s: InstanceType<typeof Strata>) => (s as unknown as { loop: { paused: boolean } }).loop
+  const coreOf = (s: InstanceType<typeof Strata>) => (s as unknown as { core: Core }).core
   const draws = () => calls.filter((c) => c.name === 'draw').length
 
-  it('没有 IntersectionObserver：一直跑', () => {
+  it('没有 IntersectionObserver，默认的闲置旋转仍连续绘制', () => {
     const s = new Strata(host)
     s.setData(small(2))
     expect(run(16)).toBe(true)
     expect(run(32)).toBe(true)
     expect(loopOf(s).paused).toBe(false)
+  })
+
+  function settled() {
+    const s = new Strata(host, { idleRotate: false })
+    s.setData(small(3))
+    run(16)
+    expect(run(32)).toBe(false)
+    return s
+  }
+
+  it('叠看按短边重新取景，不重新排层；拖动、恢复镜头或插件接管后不抢镜头', () => {
+    const s = settled()
+    const { renderer } = coreOf(s)
+    const fly = () => calls.filter((c) => c.name === 'fly').at(-1)?.args
+    s.shot('top', { duration: 0.45 })
+    const pose = fly()![0] as { pos: number[] }
+    expect(fly()![1]).toBe(0.45)
+    run(48)
+    calls.length = 0
+    renderer.rig.fitAspect = 0.5
+    renderer.rig.fitHeight = 0.8
+    s.setInset({ top: 80 })
+    run(64)
+    expect(fly()).toEqual([{ ...pose, pos: [0, pose.pos[1] / 0.4, 0.01] }, 0])
+    expect(calls.some((c) => c.name === 'setLayout')).toBe(false)
+    const plugin = s.use({ name: 'test-camera', install: (ctx) => ctx })
+    let t = 80
+    for (const takeOver of [
+      () => userMoves(s),
+      () => s.setView({ camera: s.view.camera }),
+      () => plugin.fit(['c:order'], { elevation: 0.5, margin: 1, duration: 0 }),
+    ]) {
+      s.shot('top', { duration: 0 })
+      takeOver()
+      calls.length = 0
+      renderer.rig.fitHeight += 0.05
+      s.setInset({ top: t })
+      run(t += 16)
+      expect(calls.some((c) => ['fly', 'fit', 'frame'].includes(c.name))).toBe(false)
+    }
+    s.dispose()
+  })
+
+  it('一层俯视按 duration 直接跳转，转屏不重复触发聚焦；空图不生成无效镜头', () => {
+    const s = new Strata(host, { idleRotate: false })
+    s.shot('top')
+    expect(calls.some((c) => c.name === 'fly')).toBe(false)
+    s.setData({ version: 2, layers: [{ id: 'only', name: 'only' }], nodes: [{ id: 'a', layer: 'only', label: 'A' }], relations: [] })
+    run(16)
+    const focus = vi.fn()
+    s.on('focus', focus)
+    s.shot('top', { duration: 0 })
+    run(32)
+    coreOf(s).renderer.rig.fitAspect = 0.4
+    s.setInset({ bottom: 128 })
+    run(48)
+    expect(focus).toHaveBeenCalledExactlyOnceWith('only')
+    expect(calls.filter((c) => c.name === 'fly').map((c) => c.args[1])).toEqual([0, 0])
+    s.dispose()
+  })
+
+  it('叠看中调整层距会退出叠看，后续调整画幅按总览取景', () => {
+    const s = settled()
+    s.shot('top', { duration: 0 })
+    s.setSpread(1.5)
+    calls.length = 0
+    coreOf(s).renderer.rig.fitHeight = 0.7
+    run(48)
+    expect(calls.some((c) => c.name === 'frame')).toBe(true)
+    expect(calls.some((c) => c.name === 'fly')).toBe(false)
+    expect(coreOf(s).overlay).toBe(false)
+    s.dispose()
+  })
+
+  it('静止不排帧；同一轮修改只唤醒一次，首帧不补空闲时间', () => {
+    const s = settled()
+    const before = frames.length
+    s.select('tbl:orders')
+    s.setLabels({ max: 30 })
+    s.highlightGroup(null)
+    s.setInset({ right: 50 })
+    s.setSpread(2)
+    expect(frames.length).toBe(before + 1)
+    expect(run(10_000)).toBe(false)
+    expect(calls.filter((c) => c.name === 'draw').at(-1)?.args[1]).toBe(0.016)
+    for (const change of [
+      () => s.setView({ camera: s.view.camera }), () => s.shot('overview'), () => s.setLabels(),
+      () => s.highlightGroup(null), () => s.setSpread(1), () => s.setInset({}),
+      () => s.setData(small(2)), () => s.setTheme(), () => s.setLocale('zh'), () => s.select(null),
+      () => canvasOf(s).fire('pointermove'), () => canvasOf(s).fire('pointerleave'),
+    ]) {
+      const n = frames.length
+      picked = 0
+      change()
+      expect(frames.length).toBe(n + 1)
+      expect(run(20_000)).toBe(false)
+    }
+    s.dispose()
+  })
+
+  it('分层子图只画有成员的盘；扩展补回跨层，选点和退出恢复全景的图层', () => {
+    const s = settled()
+    const core = coreOf(s)
+    s.startSubgraph(['c:customer'])
+    run(32)
+    expect(core.looks?.presence).toEqual([0, 1, 0])
+    expect(core.looks?.ground).toBeLessThan(1)
+    expect(core.hidden.presence).toEqual([1, 1, 1])
+    s.editSubgraph('expand')
+    run(64)
+    expect(core.looks?.presence).toEqual([0, 1, 1])
+    s.editSubgraph('pick')
+    run(96)
+    expect(core.looks?.presence).toEqual([1, 1, 1])
+    expect(core.looks?.ground).toBe(1)
+    s.editSubgraph('isolate')
+    run(128)
+    expect(core.looks?.presence).toEqual([0, 1, 1])
+    s.clearExploration()
+    run(160)
+    expect(core.looks?.presence).toEqual([1, 1, 1])
+    s.dispose()
+  })
+
+  it('隐藏层的淡出和穿透线画到终点；恢复、渲染器缓动完成才停', () => {
+    const s = settled()
+    s.setLayerVisible('onto', false)
+    const core = coreOf(s)
+    let t = 32
+    while (run(t += 50)) expect(t).toBeLessThan(3000)
+    expect(core.looks?.presence).toEqual([1, 0, 1])
+    expect(core.looks?.extra.bridges.length).toBeGreaterThan(0)
+    expect(core.state.bridgeIn).toBe(1)
+    s.setLayerVisible('onto', true)
+    while (run(t += 50)) expect(t).toBeLessThan(6000)
+    expect(core.looks?.presence).toEqual([1, 1, 1])
+    core.renderer.frame = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+    s.setSpread(2)
+    expect(run(t += 50)).toBe(true)
+    expect(run(t += 50)).toBe(false)
+    s.dispose()
+  })
+
+  it('tick、帧钩子和叠加层默认连续绘制；退订后能停，回调里也能要求下一帧', () => {
+    const s = settled()
+    const ctx = s.use({ name: 'ticker', install: (ctx) => ctx })
+    let t = 32
+    for (const bind of [
+      () => s.on('tick', vi.fn()), () => ctx.on('tick', vi.fn()),
+      () => ctx.onFrame(vi.fn()), () => ctx.overlay({ paint: vi.fn() }),
+    ]) {
+      const n = frames.length
+      const off = bind()
+      expect(frames.length).toBe(n + 1)
+      expect(run(t += 16)).toBe(true)
+      off()
+      expect(run(t += 16)).toBe(false)
+    }
+    const off = ctx.on('tick', () => {
+      off()
+      s.select(null)
+    })
+    expect(run(t += 16)).toBe(true)
+    expect(run(t += 16)).toBe(false)
+    const paint = vi.fn()
+    ctx.overlay({ paint, needsFrame: () => false })
+    expect(run(t += 16)).toBe(false)
+    ctx.invalidate!()
+    expect(run(t += 16)).toBe(false)
+    expect(paint).toHaveBeenCalledTimes(2)
+    s.dispose()
+  })
+
+  it('装着路径插件时能停；播放唤醒，清空移除路径线并停下', () => {
+    const s = settled()
+    const path = s.use(pathPlugin())
+    expect(run(48)).toBe(false)
+    const n = frames.length
+    path.play(['c:order', 'tbl:orders'])
+    expect(frames.length).toBe(n + 1)
+    for (let i = 0; i < 40; i++) expect(run(10_000 + i * 50)).toBe(true)
+    expect(path.progress.reached).toBe(2)
+    const core = coreOf(s)
+    expect(core.looks?.extra.path).toHaveLength(1)
+    path.clear()
+    expect(run(12_000)).toBe(false)
+    expect(core.looks?.extra.path).toHaveLength(0)
+    s.dispose()
+  })
+
+  it('被动 tick 不唤醒，也不阻止模式或全景休眠；主动订阅仍可独立退订', () => {
+    const s = settled()
+    const ctx = s.use({ name: 'mode', install: (ctx) => ctx })
+    const n = frames.length
+    const tick = vi.fn()
+    const off = s.on('tick', tick, { passive: true })
+    const pluginTick = vi.fn()
+    ctx.on('tick', pluginTick, { passive: true })
+    expect(frames.length).toBe(n)
+    const model = ctx.model!
+    const mode = { model, base: model.renderer, looks: () => coreOf(s).looks! }
+    ctx.takeOver(mode)
+    expect(run(48)).toBe(true)
+    const handle = ctx.takeOver({ ...mode, needsFrame: () => false })
+    expect(run(64)).toBe(false)
+    const active = s.on('tick', vi.fn())
+    expect(run(80)).toBe(true)
+    active()
+    expect(run(96)).toBe(false)
+    off()
+    handle.release()
+    expect(run(112)).toBe(false)
+    expect(tick).toHaveBeenCalledTimes(4)
+    expect(pluginTick).toHaveBeenCalledTimes(5)
+    s.dispose()
+  })
+
+  it('容器、像素比、轨道控制变化唤醒；销毁释放观察器和闲置旋转定时器', () => {
+    const disconnect = vi.fn()
+    const observe = vi.fn()
+    let resize!: () => void
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { resize = cb }
+      observe = observe
+      disconnect = disconnect
+    })
+    const media = new EventTarget()
+    vi.stubGlobal('matchMedia', () => media)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const s = settled()
+      expect(observe).toHaveBeenCalledWith(host)
+      const rig = coreOf(s).renderer.rig as unknown as { rotateDelay: number; controls: { handlers: Map<string, () => void> } }
+      for (const wake of [resize, () => media.dispatchEvent(new Event('change')), rig.controls.handlers.get('change')!, () => userMoves(s)]) {
+        const n = frames.length
+        wake()
+        expect(frames.length).toBe(n + 1)
+        expect(run(100)).toBe(false)
+      }
+      rig.rotateDelay = 6000
+      s.setIdleRotate(true)
+      expect(run(200)).toBe(false)
+      const n = frames.length
+      vi.advanceTimersByTime(5999)
+      expect(frames.length).toBe(n)
+      rig.rotateDelay = 0
+      vi.advanceTimersByTime(1)
+      expect(frames.length).toBe(n + 1)
+      expect(run(6200)).toBe(true)
+      rig.rotateDelay = 6000
+      expect(run(6216)).toBe(false)
+      expect(vi.getTimerCount()).toBe(1)
+      s.dispose()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(disconnect).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('滚出视口停下，停着时 API 照样生效，回来第一帧按缺省 dt 画最新的状态', () => {

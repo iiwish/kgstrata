@@ -16,6 +16,8 @@ Each layer is a graph with its own relations, and the layers are linked by a man
 - **Hero and supporting layers.** One layer fills the view; the others shrink and dim. Switch the hero, follow the selection, or blend continuously with per-layer weights.
 - **Hidden layers with bridges.** Hide a middle layer and the layers it separated get dashed lines through it: metrics connect straight to the tables they land on.
 - **Containment.** Nodes contain children (tables contain fields). Children are folded by default and their relations roll up to the parent with summed weights; double-click to expand.
+- **Relationship discovery.** Search for nodes, explore one or two hops, compare alternative paths by relation type and direction, and save the comparison.
+- **[Custom subgraphs](docs/api.md#free-exploration-and-custom-subgraphs).** Expand selected nodes, prune branches, drag and pin members on an independent plane, and add coloured groups with notes. Restore a JSON bookmark or export a 2560 × 1440 PNG. The demo includes local saves and share links.
 - **Path replay** (plugin). A question walks through the ontology and down into the tables, step by step.
 - **Version comparison** (plugin). Semantic diff of two versions with [kgdiff](https://github.com/iiwish/kgdiff): added, removed, renamed, merged, re-mapped. Replayable.
 - **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel.
@@ -32,7 +34,7 @@ Each layer is a graph with its own relations, and the layers are linked by a man
 npm install kgstrata three
 ```
 
-`three` is a peer dependency (`>=0.154.0 <0.200.0`; 0.154 to 0.187 have been run). That is enough for the core, path replay, headless and React entries; none of them loads WebAssembly. A minimal page built with Vite is about 686 kB of JavaScript including three.js (about 180 kB gzipped).
+`three` is a peer dependency (`>=0.154.0 <0.200.0`; 0.154 to 0.187 have been run). The core, path replay and headless entries do not load WebAssembly. The React bindings also require React 18 or 19. The vanilla example's main bundle includes three.js and weighs about 795 kB (220 kB gzipped).
 
 ## Quick start
 

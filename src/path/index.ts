@@ -6,7 +6,7 @@
 
 import { Emitter, type StrataContext, type StrataPlugin } from '../plugin.js'
 import { nodeColor, type Model } from '../model.js'
-import { STEP, paintPath, rankOf, reachedAt, stepsOf, type PathPaintModel, type PathRun } from './steps.js'
+import { STEP, paintPath, rankOf, reachedAt, traceSteps, type PathPaintModel, type PathRun } from './steps.js'
 
 export { DIGITS, STEP, paintPath, rankOf, reachedAt, segmentProgress, stepsOf, type PathPaintModel, type PathRun } from './steps.js'
 
@@ -22,6 +22,8 @@ declare module '../engine/types.js' {
 export interface PathProgress {
   ids: string[]
   reached: number
+  /** Index in `ids` for each original step, or -1 if skipped. Omitted when the original and visited sequences match. */
+  stepIndices?: number[]
 }
 
 export interface PathEvents {
@@ -60,7 +62,7 @@ function install(ctx: StrataContext): PathApi {
   /** play 给的原样；隐藏、显示层、展开以后按它重新跳步 */
   let ids: string[] | null = null
   /** 正在走的这一趟。点在空白处只停下这一趟，ids 还留着（视图状态里还在） */
-  let run: PathRun | null = null
+  let run: (PathRun & { stepIndices?: number[] }) | null = null
   let rank = new Int32Array(0)
   // 画路径段要的每个节点的本色、名字：模型换了才重算
   let painted: { model: Model; paint: PathPaintModel } | null = null
@@ -73,27 +75,31 @@ function install(ctx: StrataContext): PathApi {
     }
     return painted.paint
   }
-  let lastIds: string[] = []
-  let lastReached = 0
+  let last: PathProgress = { ids: [], reached: 0 }
 
   const reached = () => (run ? Math.max(0, reachedAt(ctx.time - run.start, run.nodes.length)) : 0)
   const progress = (): PathProgress => {
     const m = ctx.model
     if (!run || !m) return { ids: [], reached: 0 }
-    return { ids: run.nodes.map((i) => m.base.nodes[i].id), reached: reached() }
+    const value: PathProgress = { ids: run.nodes.map((i) => m.base.nodes[i].id), reached: reached() }
+    if (run.stepIndices) value.stepIndices = [...run.stepIndices]
+    return value
   }
 
   /** 按现在隐藏的层、展开的节点重新跳步 */
   const rebuild = () => {
     const m = ctx.model
     if (!m || !run || !ids) return
-    const { nodes, dashed } = stepsOf(
-      ids.map((id) => ctx.indexOf(id)),
+    const input = ids
+    const trace = traceSteps(
+      input.map((id) => ctx.indexOf(id)),
       (i) => m.base.nodes[i].layer,
       ctx.hidden,
     )
-    run.nodes = nodes
-    run.dashed = dashed
+    run.nodes = trace.nodes
+    run.dashed = trace.dashed
+    const unchanged = trace.nodes.length === input.length && trace.nodes.every((i, k) => m.base.nodes[i].id === input[k])
+    run.stepIndices = unchanged ? undefined : trace.stepIndices
   }
 
   const shot = (opts: PathShotOptions = {}) => {
@@ -140,25 +146,28 @@ function install(ctx: StrataContext): PathApi {
     if (change === 'data' || change === 'mode') forget()
     else rebuild()
   })
+  ctx.on('subgraph', graph => { if (graph && ids) forget() })
   // 点在空白处：这一趟停下。再点一次选中的节点（放开选中）不算，程序清掉选中也不算：play 自己就会清
   ctx.on('select', (e) => {
     if (e.source === 'pointer' && e.pointer?.hit === null) run = null
   })
+  const needsFrame = () => !!run?.nodes.length
   ctx.onFrame(() => {
     // 跟随：路径走到另一层，主角跟过去，镜头按新的大小重新框住整条路径
     const m = ctx.model
-    if (run && m && !ctx.mode) {
-      const k = reached()
-      if (k > 0) ctx.followTo(layerOf(m, run.nodes[k - 1]), () => shot())
+    const k = reached()
+    if (run && m && !ctx.mode && k > 0) ctx.followTo(layerOf(m, run.nodes[k - 1]), () => shot())
+    // 只有进度变了才拷贝数组。展开、隐藏也可能只改变原步骤与访问的对应关系。
+    const steps = run?.stepIndices
+    const visitsChanged = (run?.nodes.length ?? 0) !== last.ids.length || run?.nodes.some((i, j) => m?.base.nodes[i].id !== last.ids[j])
+    const stepsChanged = steps?.length !== last.stepIndices?.length || steps?.some((at, j) => at !== last.stepIndices?.[j])
+    if (k !== last.reached || visitsChanged || stepsChanged) {
+      last = progress()
+      events.emit('step', last)
     }
-    const now = progress()
-    if (now.reached !== lastReached || now.ids.length !== lastIds.length || now.ids.some((id, k) => id !== lastIds[k])) {
-      lastIds = now.ids
-      lastReached = now.reached
-      events.emit('step', now)
-    }
-  })
+  }, needsFrame)
   ctx.overlay({
+    needsFrame,
     spotlight: () => {
       const m = ctx.model
       if (!run || !m) return null
@@ -167,7 +176,10 @@ function install(ctx: StrataContext): PathApi {
     },
     paint: (looks, frame) => {
       const m = ctx.model
-      if (!m) return
+      if (!m || !run) {
+        looks.extra.path.length = 0
+        return
+      }
       paintPath(looks, paintModel(m), run, frame.time)
     },
   })

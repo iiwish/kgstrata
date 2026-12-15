@@ -41,38 +41,97 @@ export function decayFor(ticks: number): number {
   return 1 - Math.pow(0.001, 1 / ticks)
 }
 
-/** 一轮两两分离；钉住的点不动，由另一方承担全部位移 */
+interface Particle extends Pos {
+  id: string
+  pinned?: boolean
+}
+
+// 钉住的点不动，由另一方承担全部位移。只在确实相撞时计算方向和位移。
+function pushApart(a: Particle, b: Particle, m: number): boolean {
+  let dx = b.x - a.x
+  let dz = b.z - a.z
+  if (Math.abs(dx) >= m || Math.abs(dz) >= m) return false
+  let dist = Math.hypot(dx, dz)
+  if (dist >= m) return false
+  if (dist < 1e-9) {
+    const ang = hash01(a.id + '|' + b.id) * TAU
+    dx = Math.cos(ang)
+    dz = Math.sin(ang)
+    dist = 0
+  } else {
+    dx /= dist
+    dz /= dist
+  }
+  const over = m - dist
+  const wa = a.pinned ? 0 : b.pinned ? 1 : 0.5
+  const wb = 1 - wa
+  a.x -= dx * over * wa
+  a.z -= dz * over * wa
+  b.x += dx * over * wb
+  b.z += dz * over * wb
+  return true
+}
+
+/** 一轮分离。给出所有 minDist 的上界时，大图只查相邻九格。 */
 export function separate(
-  pts: { id: string; x: number; z: number; pinned?: boolean }[],
+  pts: Particle[],
   minDist: (i: number, j: number) => number,
+  cellSize?: number,
 ): void {
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const a = pts[i]
-      const b = pts[j]
-      if (a.pinned && b.pinned) continue
-      const m = minDist(i, j)
-      let dx = b.x - a.x
-      let dz = b.z - a.z
-      let dist = Math.hypot(dx, dz)
-      if (dist >= m) continue
-      if (dist < 1e-9) {
-        // 完全重合时按 id 哈希定方向
-        const ang = hash01(a.id + '|' + b.id) * TAU
-        dx = Math.cos(ang)
-        dz = Math.sin(ang)
-        dist = 0
-      } else {
-        dx /= dist
-        dz /= dist
+  if (pts.length < 192 || !cellSize) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        if (!pts[i].pinned || !pts[j].pinned) pushApart(pts[i], pts[j], minDist(i, j))
       }
-      const over = m - dist
-      const wa = a.pinned ? 0 : b.pinned ? 1 : 0.5
-      const wb = 1 - wa
-      a.x -= dx * over * wa
-      a.z -= dz * over * wa
-      b.x += dx * over * wb
-      b.z += dz * over * wb
+    }
+    return
+  }
+
+  // 坐标低 16 位合成格键；远处的格若同键，只会多做一次距离检查。
+  const key = (x: number, z: number) => ((x & 0xffff) << 16) | (z & 0xffff)
+  const cell = (p: Pos) => key(Math.floor(p.x / cellSize), Math.floor(p.z / cellSize))
+  const grid = new Map<number, number[]>()
+  const add = (at: number, j: number) => {
+    const bucket = grid.get(at)
+    if (bucket) bucket.push(j)
+    else grid.set(at, [j])
+  }
+  for (let j = 0; j < pts.length; j++) add(cell(pts[j]), j)
+
+  const near: number[] = []
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    let cursor = i
+    // 位移立刻生效，按原来的 i、j 顺序处理。a 换格就从上次的 j 之后重新找；
+    // b 换格要立刻更新索引，后面的点还会找它。早于当前 i 的点不会再被访问。
+    while (cursor < pts.length - 1) {
+      const x = Math.floor(a.x / cellSize)
+      const z = Math.floor(a.z / cellSize)
+      near.length = 0
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const bucket = grid.get(key(x + dx, z + dz))
+          if (bucket) for (const j of bucket) if (j > cursor) near.push(j)
+        }
+      }
+      near.sort((u, v) => u - v)
+      cursor = pts.length
+      for (const j of near) {
+        const b = pts[j]
+        if (a.pinned && b.pinned) continue
+        const old = cell(b)
+        if (!pushApart(a, b, minDist(i, j))) continue
+        const next = cell(b)
+        if (next !== old) {
+          const bucket = grid.get(old)!
+          bucket.splice(bucket.indexOf(j), 1)
+          add(next, j)
+        }
+        if (cell(a) !== key(x, z)) {
+          cursor = j
+          break
+        }
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 // 引擎内部各块共用的那一份状态。只在 src/engine/ 里流转：Strata 的公开方法、插件的 ctx 都是包在它外面的一层，
 // 使用者和插件都拿不到它。各块（主次、隐藏层、展开、取景、指针、视图状态、插件宿主）读写的是它的不同的几项。
 
+import type { PathOverlay } from '../comparison.js'
 import type { Locale, MessageOverrides } from '../locale.js'
 import type { Model } from '../model.js'
 import type { Emitter, StrataEvents, StrataMode } from '../plugin.js'
@@ -9,9 +10,11 @@ import type { Styler, StyleState } from '../styler.js'
 import type { Theme } from '../theme.js'
 import type { LabelOptions, Looks } from '../types.js'
 import type { Expansion } from './expansion.js'
+import type { NodeExploration } from './explore.js'
+import type { SubgraphSession } from './subgraph.js'
 import type { HeroState } from './hero.js'
 import type { HiddenLayers } from './layers.js'
-import type { StrataOptions } from './types.js'
+import type { OverlapInfo, StrataOptions } from './types.js'
 
 /** 正在接管的模式，和它是哪个插件的 */
 export interface Active {
@@ -20,8 +23,10 @@ export interface Active {
 }
 
 export interface Core {
+  invalidate(): void
   readonly renderer: StrataRenderer
   readonly events: Emitter<StrataEvents>
+  readonly passive: Emitter<StrataEvents>
   readonly options: StrataOptions
   readonly hidden: HiddenLayers
   readonly expansion: Expansion
@@ -42,13 +47,15 @@ export interface Core {
   spread: number
   /** 正在叠看：层距收到了几乎为零 */
   overlay: boolean
-  /** 还停在总览、用户没动过镜头：画布尺寸变了、层变了就重新取景 */
-  autoFrame: boolean
-  /** 镜头是插件框的（ctx.fit / fitPoints），之后用户没动过：插件交还镜头、模式交还时回到总览 */
-  pluginFramed: boolean
+  /** 只有自动机位随画幅变化重新取景；插件交还镜头时从 plugin 回到总览。 */
+  framing: 'overview' | 'top' | 'plugin' | 'manual'
   time: number
   /** 上一帧画的样子：指针拾取按它 */
   looks: Looks | null
+  /** 点击命中多个节点时，等待宿主选定。 */
+  overlap?: OverlapInfo
+  exploration?: { result: NodeExploration; routes: number[][]; overlay?: PathOverlay; restore: (duration: number) => void }
+  subgraph?: SubgraphSession
   disposed: boolean
   locale: Locale
   messages: MessageOverrides
@@ -79,6 +86,26 @@ export function indexOf(c: Core, id: string | null | undefined, m: Model | null 
   return m.index.get(id) ?? m.index.get(m.data.folded?.[id] ?? '') ?? -1
 }
 
+export function dismissOverlap(c: Core) {
+  if (!c.overlap) return
+  c.overlap = undefined
+  c.renderer.preview = null
+  c.events.emit('overlap', null)
+}
+
 export function emit<K extends keyof StrataEvents>(c: Core, event: K, v: StrataEvents[K]) {
+  if (c.overlap && event !== 'tick' && event !== 'hover' && event !== 'overlap') dismissOverlap(c)
+  if (event !== 'tick') c.invalidate()
   c.events.emit(event, v)
+}
+
+export function on<K extends keyof StrataEvents>(c: Core, event: K, cb: (v: StrataEvents[K]) => void, opts?: { passive?: boolean }) {
+  if (event === 'tick' && opts?.passive) return c.passive.on(event, cb)
+  if (event === 'tick') c.invalidate()
+  const off = c.events.on(event, cb)
+  if (event !== 'overlap') return off
+  return () => {
+    off()
+    if (!c.events.has('overlap')) dismissOverlap(c)
+  }
 }

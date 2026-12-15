@@ -13,7 +13,7 @@ npm install kgstrata three
 
 `three` is a peer dependency. The accepted range is `>=0.154.0 <0.200.0`: 0.154 to 0.187 have been run (0.153 fails in the shaders). `d3-force` comes in as a regular dependency.
 
-That is all you need for the core, `kgstrata/path`, `kgstrata/audit`, `kgstrata/headless` and `kgstrata/react` (with `react/path` and `react/audit`). Nothing in them loads WebAssembly. A minimal page (the [vanilla example](../examples/vanilla)) builds to about 686 kB of JavaScript including three.js, about 180 kB gzipped.
+That is all you need for the core, `kgstrata/path`, `kgstrata/audit` and `kgstrata/headless`. The React entries also need React 18 or 19. Only version comparison loads WebAssembly. The [vanilla example](../examples/vanilla) has a main bundle of about 795 kB including three.js (220 kB gzipped). Append `?subgraph` to see an independent subgraph with group annotations.
 
 Optional extras:
 

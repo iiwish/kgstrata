@@ -100,8 +100,16 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
   // 创建和销毁只跟着挂载走：plugins、create 和没有 setter 的选项都只在这里读一次
   useEffect(() => {
     const p = latest.current
-    const res = mountStrata(host.current!, p.create ?? defaultCreate, p.options ?? {}, p.plugins ?? NO_PLUGINS, p.data)
+    // mountStrata 内部就会 setData：同步布局结果和 worker 的 pending 都在返回前发出。
+    let offEvents: () => void = () => {}
+    const create: StrataFactory = (el, opts) => {
+      const instance = (p.create ?? defaultCreate)(el, opts)
+      offEvents = bindEvents(instance, () => latest.current)
+      return instance
+    }
+    const res = mountStrata(host.current!, create, p.options ?? {}, p.plugins ?? NO_PLUGINS, p.data)
     if (!res.ok) {
+      offEvents()
       setError({ error: res.error })
       p.onError?.(res.error)
       return
@@ -114,7 +122,6 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
       const warning = zeroHeightWarning(host.current!.clientHeight, textFor(s))
       if (warning) console.warn(warning)
     }
-    const offEvents = bindEvents(s, () => latest.current)
     if (res.issues) p.onIssues?.(res.issues)
     setStrata(s)
     setPlugins(new Map(res.names.map((n, i) => [n, res.apis[i]])))
@@ -139,8 +146,9 @@ function StrataCanvasImpl(props: StrataCanvasProps, ref: ForwardedRef<Strata | n
   // 数据换了（引用变了）才重新 setData
   useEffect(() => {
     if (!strata || !data || applied.current === data) return
+    const issues = strata.setData(data)
     applied.current = data
-    latest.current.onIssues?.(strata.setData(data))
+    latest.current.onIssues?.(issues)
   }, [strata, data])
 
   if (error) return <>{canvasFallback(error.error, fallback, options?.locale)}</>

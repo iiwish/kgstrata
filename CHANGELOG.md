@@ -4,14 +4,41 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Added
 
-- **`StrataOptions.idleRotate`, `strata.setIdleRotate()`, `strata.idleRotate`**: turn off the slow camera rotation in the overview after 6 seconds without input (default `true`, as before). Before, only `prefers-reduced-motion` turned it off; it still does, whatever the option says. Not part of `StrataView`: like the theme, it is a presentation setting.
+- **Explore relationships.** Search for nodes, inspect their neighbours and isolate one or two hops. Find alternative paths, filter by relation type and direction, and compare routes with shared nodes and edges highlighted. Save and restore path filters and comparison state, or export a 2560 × 1440 PNG.
+- **Build a custom subgraph.** Start from a path, a neighbourhood or selected roots. Expand a step at a time, hide branches and undo edits. Subgraphs open on their occupied layers by default. Switch to an independent plane to drag and pin nodes. Bookmarks preserve the chosen view, coordinates, pins and annotated groups.
+- **Layered image export.** Path and subgraph PNGs show the participating layers with their names, counts and cross-layer links. Preview a subgraph, set a title and choose whether to show totals and the group legend. Use `exportSubgraphImage({ layout: 'free' })` for the hand-arranged plane.
+- **React and demo.** `kgstrata/react` exports `NodeSearch`, `NodeLens`, `NodeDetails` and `usePathLibrary`. The demo includes a subgraph editor, local saves and shareable links. Links contain identifiers, positions and group text, not the underlying dataset. Recipients need access to the same data.
+- **Idle rotation control.** Set `StrataOptions.idleRotate` or call `strata.setIdleRotate(false)` to keep the overview still. The default is on unless the user prefers reduced motion.
 
 ### Changed
 
-- **The render loop pauses while the canvas is outside the viewport** (scrolled away, or its container is `display: none`), watched with an `IntersectionObserver`, and resumes when it comes back. Before, a page with a graph further down kept computing styles, post-processing and uploading buffers every frame. No `tick` events are emitted while paused. Methods called meanwhile (`setData`, `setView`, `shot`, …) still take effect and the first frame after resuming draws the current state; its time step is the default one, so animations continue rather than jump. Without `IntersectionObserver` (tests, old browsers) the loop always runs. Works with WebGL context loss: a context restored while the canvas is off screen resumes once it is back. See docs/api.md (`new Strata(host, options?)`).
-- **`<StrataCanvas>` follows `options.locale`, `messages`, `theme`, `labels` and `colorBy`.** Before, `options` was read once at creation and a new value was silently ignored unless the `key` changed. Now a change of one of these calls `setLocale`, `setTheme`, `setLabels` or `setColorBy` on the same instance (a removed one goes back to its default). Values are compared by content, so inline object literals do not re-apply on every render; the first mount and strict mode's second mount call nothing. The other options are still read once (change the `key` to recreate). See docs/react.md ("Changing options").
+- Labels avoid collisions and keep stable positions during zoom. Touch picking accommodates small nodes and the overlap event lets applications offer a choice of candidates. The light theme uses stronger contrast for graph details and controls.
+- Rendering pauses outside the viewport. API calls still update the view; drawing and `tick` events resume when visible. Plugins can call `ctx.invalidate()` to request a redraw.
+- `<StrataCanvas>` applies changes to `options.locale`, `messages`, `theme`, `labels` and `colorBy` without a remount. Other options are read at creation.
+- The core uses `fuzzysort` for node search. The React entry includes the Lucide icons it uses. The headless entry requires neither dependency.
+
+### Performance
+
+- Static scenes sleep between updates when idle rotation is off. Active animations and regular `tick` listeners keep drawing. Passive `tick` listeners and plugins with `needsFrame` can observe frames without keeping the loop active. Sparse buffer edits merge across the smallest gaps; matching edge texture rows share one upload on three.js r187+.
+- Stable frames reuse GPU buffers and textures. Node, mark, label and edge attributes track changed ranges. Large edge sets update endpoints and styles separately. WebGL 2 with three.js r187+ uploads the changed rectangle of the label atlas.
+- The first large graph submits scene and label shaders during layout, including bloom only for dark themes. Plate captions use one double-sided pass and compatible bloom levels share a blur program.
+- Large primary layers reuse quadtree storage for repulsion and collision while preserving the d3-force simulation order and tick count.
+- The renderer batches node quads and large WebGL 2 edge sets, draws straight edges without intermediate segments and grows the label atlas on demand. Plate construction reuses colour stops and skips redundant distance calculations.
+- Aligned layers skip separation when all positions are pinned. Larger layers use a spatial grid to find nearby pairs in the same order as the full scan.
+
+### Fixed
+
+- `validate` accepts parsed JSON and reports a fatal `invalid-shape` issue with the field path for malformed structures. `setData` keeps the current view on these errors.
+- `layoutFromJSON` rejects invalid geometry, indexes and duplicate entries. An invalid injected layout or one that conflicts with the requested anchor produces a `layout-incomplete` warning and is recomputed.
+- `<StrataCanvas>` passes new data to the engine even without `onIssues`, including an initial asynchronous load. Event props receive the first `setData` events, which can precede `onReady`.
+- A rolled-up relation and a direct relation with the same id, endpoints and type contribute to a single edge or mapping. Direct parallel relations with distinct ids remain separate.
+- Mapping audits rank all shortest paths by endpoint weights and stable ids, including when more than 2,000 paths tie on length.
+- `<PathList>` lights repeated visits in sequence. The optional `PathProgress.stepIndices` maps original steps to visited nodes after folding and skipping.
+- The demo keeps camera and layer controls accessible on narrow screens. Synthetic graphs replay paths through their own nodes and do not offer a comparison with unrelated store data.
 
 ## [0.4.1] - 2026-12-08
 
@@ -307,7 +334,8 @@ First public version.
 - Type declarations resolve under both `moduleResolution: "bundler"` and `"NodeNext"` (relative imports carry `.js`); `check:pack` type-checks the package both ways.
 - Documentation in English and Simplified Chinese, and four runnable examples (`examples/`).
 
-[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/iiwish/kgstrata/releases/tag/v0.5.0
 [0.4.1]: https://github.com/iiwish/kgstrata/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iiwish/kgstrata/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/iiwish/kgstrata/compare/v0.2.0...v0.3.0

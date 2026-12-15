@@ -16,6 +16,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+import { parseSync } from 'vite'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(ROOT, 'dist')
@@ -48,13 +50,25 @@ if (!existsSync(join(DIST, STYLES))) fail(`缺 dist/${STYLES}`)
 /** 去掉注释：注释里的用法示例不算 */
 const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1')
 
-/** 一个文件里静态和动态引入的来源 */
-function specifiersOf(code) {
-  const src = stripComments(code)
-  const out = []
-  for (const m of src.matchAll(/(?:^|[\s;}])(?:import|export)\s[^'";]*?\sfrom\s*['"]([^'"]+)['"]/g)) out.push(m[1])
-  for (const m of src.matchAll(/(?:^|[\s;])import\s*\(?\s*['"]([^'"]+)['"]/g)) out.push(m[1])
-  return out
+// 压缩后的 import 和 from 前后不一定有空格；类型声明的 import() 也要计入闭包。
+const imports = new Map()
+function specifiersOf(file) {
+  if (imports.has(file)) return imports.get(file)
+  const { program, errors } = parseSync(file, read(file))
+  if (errors.length) fail(`${file}: ${errors[0].message}`)
+  const specs = new Set()
+  function visit(node) {
+    if (!node || typeof node !== 'object') return
+    if (node.source && /^(ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration|ImportExpression|TSImportType)$/.test(node.type)) {
+      if (typeof node.source.value === 'string') specs.add(node.source.value)
+      else if (node.source.type === 'TemplateLiteral' && !node.source.expressions.length) specs.add(node.source.quasis[0].value.cooked)
+    }
+    for (const child of Object.values(node)) visit(child)
+  }
+  visit(program)
+  const result = [...specs]
+  imports.set(file, result)
+  return result
 }
 
 /** 从一个产物文件出发，顺着相对引入走到的所有文件 */
@@ -63,7 +77,7 @@ function closure(file, ext) {
   const visit = (f) => {
     if (seen.has(f)) return
     seen.add(f)
-    for (const spec of specifiersOf(read(f))) {
+    for (const spec of specifiersOf(f)) {
       if (!spec.startsWith('.')) continue
       const base = resolve(dirname(f), spec)
       const cand = [base, base.replace(/\.js$/, ext), `${base}${ext}`, join(base, `index${ext}`)].find((c) => existsSync(c) && statSync(c).isFile())
@@ -91,7 +105,7 @@ for (const ext of ['.js', '.d.ts']) {
   const f = join(DIST, `headless${ext}`)
   if (!existsSync(f)) continue
   for (const x of closure(f, ext)) {
-    if (specifiersOf(read(x)).some((s) => s === 'three' || s.startsWith('three/')))
+    if (specifiersOf(x).some((s) => s === 'three' || s.startsWith('three/')))
       fail(`dist/headless${ext} 的引入闭包里引入了 three：${relative(DIST, x)}`)
   }
 }
@@ -112,14 +126,14 @@ for (const e of CORE_ENTRIES) {
     const f = join(DIST, e + ext)
     if (!existsSync(f)) continue
     for (const x of closure(f, ext)) {
-      if (specifiersOf(read(x)).some(isReact)) fail(`dist/${e}${ext} 的引入闭包里引入了 react：${relative(DIST, x)}`)
+      if (specifiersOf(x).some(isReact)) fail(`dist/${e}${ext} 的引入闭包里引入了 react：${relative(DIST, x)}`)
     }
   }
 }
 // React 的入口确实引着 react（作为外部包）
 for (const e of REACT_ENTRIES) {
   const f = join(DIST, `${e}.js`)
-  if (existsSync(f) && !closure(f, '.js').some((x) => specifiersOf(read(x)).some(isReact))) fail(`dist/${e}.js 没有引入 react：是不是被打进来了？`)
+  if (existsSync(f) && !closure(f, '.js').some((x) => specifiersOf(x).some(isReact))) fail(`dist/${e}.js 没有引入 react：是不是被打进来了？`)
 }
 // 'use client' 只在 React 的四个入口上，而且在第一行（指令要排在所有 import 前面才算数）
 {
@@ -132,12 +146,16 @@ for (const e of REACT_ENTRIES) {
 // 看变化的入口确实还引着 kgdiff（作为外部包，不是打进来的）
 // （看闭包：react/diff 也用到看变化的代码时，它会落进共用块，入口文件只是转出）
 for (const e of ['diff/index', 'react/diff'])
-  if (existsSync(join(DIST, `${e}.js`)) && !closure(join(DIST, `${e}.js`), '.js').some((x) => specifiersOf(read(x)).some((s) => s.startsWith('@kgdiff/'))))
+  if (existsSync(join(DIST, `${e}.js`)) && !closure(join(DIST, `${e}.js`), '.js').some((x) => specifiersOf(x).some((s) => s.startsWith('@kgdiff/'))))
     fail(`dist/${e}.js 没有引入 @kgdiff/*：是不是被打进来了？`)
 
 // 3. three、kgdiff 没被打进来，没有 wasm
 const all = walk(DIST)
 const js = all.filter((f) => f.endsWith('.js'))
+if (js.some(f => specifiersOf(f).includes('fuzzysort'))) fail('fuzzysort 应随库构建，不能要求使用方配置 CommonJS 插件')
+for (const dep of ['fuzzysort', 'lucide-react']) {
+  if (!js.some(f => read(f).includes('/*! ' + dep + '\n'))) fail('缺少许可声明：' + dep)
+}
 const jsBytes = js.reduce((n, f) => n + statSync(f).size, 0)
 if (jsBytes > MAX_JS_BYTES) fail(`dist 里的 js 共 ${jsBytes} 字节，超过上限 ${MAX_JS_BYTES}：是不是把依赖打进来了？`)
 const THREE_IMPL = [/class\s+WebGLRenderer\b/, /function\s+WebGLRenderer\s*\(/, /\bREVISION\s*=\s*['"]\d+/, /class\s+OrbitControls\b/, /class\s+EffectComposer\b/]
@@ -155,12 +173,29 @@ if (wasm.length) fail(`dist 里有 wasm：${wasm.map((f) => relative(ROOT, f)).j
   const worker = join(DIST, 'layout/worker.js')
   if (!existsSync(worker)) fail('缺 dist/layout/worker.js（布局的 Web Worker）')
   else {
-    const spec = specifiersOf(read(worker))
+    const spec = specifiersOf(worker)
     if (spec.length) fail(`dist/layout/worker.js 引了别的文件（${spec.join(', ')}）：它要自成一体，用的人的打包器只把它当一个文件拷走`)
     if (!/forceSimulation|function\s+simulation|alphaDecay/.test(read(worker))) fail('dist/layout/worker.js 里没有 d3-force：布局没打进去？')
+    // 压缩后的 worker 与公开入口要算出完全相同的布局，包括大图主层力导和邻格分离。
+    const { layoutStrata, layoutToJSON } = await import('../dist/headless.js')
+    const layer = (id, count) => ({ id, name: id, nodes: Array.from({ length: count }, (_, i) => ({ id: id + i, label: id + i })) })
+    const layers = [layer('o', 220), layer('t', 300)]
+    const links = layers[1].nodes.map(({ id }, i) => ({ id: 'm' + i, source: 'o' + (i % layers[0].nodes.length), target: id }))
+    const data = { groups: [], layers, links }
+    const previous = globalThis.self
+    let reply
+    try {
+      globalThis.self = { postMessage: (msg) => { reply = msg } }
+      await import('../dist/layout/worker.js')
+      globalThis.self.onmessage({ data: { id: 1, data: structuredClone(data), opts: {} } })
+    } finally {
+      if (previous === undefined) delete globalThis.self
+      else globalThis.self = previous
+    }
+    if (!reply?.layout || !isDeepStrictEqual(layoutToJSON(reply.layout), layoutToJSON(layoutStrata(data)))) fail('发布的布局 worker 与同步布局结果不一致')
   }
   const refs = js.filter((f) => read(f).includes('new Worker('))
-  const plain = /new Worker\(new URL\("\.\.\/layout\/worker\.js", import\.meta\.url\), \{\s*type: "module"/
+  const plain = /new Worker\(new URL\("\.\.\/layout\/worker\.js",\s*import\.meta\.url\),\s*\{\s*type:\s*"module"/
   if (refs.length !== 1 || !plain.test(read(refs[0])) || dirname(refs[0]) !== join(DIST, 'chunks'))
     fail(`引用布局 worker 的地方应当正好一处、在 dist/chunks/ 里、写成 new Worker(new URL("../layout/worker.js", import.meta.url), { type: "module" })：${refs.map((f) => relative(DIST, f)).join(', ') || '没有'}`)
 }
@@ -191,6 +226,11 @@ for (const f of dts) {
 
 // 4c. 公开入口的声明里没有汉字（注释也算：编辑器悬停显示的就是注释）。kgstrata/internals 和只在内部用的文件不查
 const PUBLIC_DTS = [
+  'engine/search', 'react/search',
+  'engine/details', 'react/details',
+  'engine/explore', 'react/explore',
+  'engine/subgraph', 'engine/subgraph-layout',
+  'comparison', 'engine/bookmark', 'react/path-library', 'react/lens',
   'index', 'headless', 'engine/index', 'engine/types', 'plugin', 'types', 'locale', 'theme', 'resolve', 'layout/index', 'layout/strata', 'layout/children', 'layout/union', 'layout-io', 'stage', 'bridge',
   'path/index', 'path/steps', 'diff/index', 'diff/adapter', 'audit/index', 'audit/compute', 'react/index', 'react/canvas', 'react/context', 'react/panels', 'react/store', 'react/path', 'react/diff', 'react/audit', 'react/styles',
 ]

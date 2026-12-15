@@ -67,7 +67,7 @@ The container comes with default rules, `position: relative; width: 100%; height
 | `onTheme` | `(theme: Theme) => void` | `theme` |
 | `onLayout` | `(info: LayoutInfo) => void` | `layout` (with `options.layoutWorker`: the layout of a large graph started in a Web Worker, or the new data is drawn) |
 
-Event callbacks and `onIssues` are read fresh each time, so passing new functions does not resubscribe. There is no prop for `tick`; use `useStrataEvent(strata, 'tick', cb)`.
+Event callbacks are attached before the first `setData`. Its synchronous events (including the initial `layout` result or the worker's `pending: true`) can arrive before `onReady`. Event callbacks and `onIssues` are read fresh each time, so passing new functions does not resubscribe. Data updates do not require `onIssues`. There is no prop for `tick`; use `useStrataEvent(strata, 'tick', cb)`.
 
 In React strict mode, development mounts twice: the component creates, disposes and creates again. `onReady` runs twice too, which is why it can return a cleanup.
 
@@ -123,6 +123,7 @@ const PLUGINS = [pathPlugin()] as const
 | `'layers'` | `LayerInfo[]` | `strata.layers`, `layers` event | `[]` |
 | `'hero'` | `HeroInfo \| null` | `strata.hero`, `hero` event | `null` |
 | `'expanded'` | `string[]` | `strata.expanded`, `expanded` event | `[]` |
+| `'subgraph'` | `Subgraph \| null` | `strata.subgraph`, `subgraph` event; see [Free exploration and custom subgraphs](api.md#free-exploration-and-custom-subgraphs) | `null` |
 | `'focus'` | `string \| null` | `strata.focus`, `focus` event (one layer only; `null` with several layers) | `null` |
 | `'locale'` | `{ locale, messages }` | `strata.locale`, `strata.messages`, `locale` event | `{ locale: 'en', messages: {} }` |
 | `'theme'` | `Theme \| null` | `strata.theme`, `theme` event | `null` |
@@ -179,6 +180,46 @@ Tooltip that follows the `hover` event: name, layer name · group name, and "N f
 | `info` | `HoverInfo \| null` | Supply the hover state yourself. |
 | `offset` | `[number, number]` | Distance from the pointer in px. Default `[16, 14]`. |
 
+### `<NodeSearch>`
+
+Place `<NodeSearch />` inside `<StrataCanvas>` in the panorama. Search by name, id, layer, group or parent, then filter by layer. Use Ctrl+K, Cmd+K or / to focus the search field, arrow keys to move, Enter to locate, and Escape to dismiss. The back arrow restores the view from before the first lookup. Nodes beyond `childLimit` are marked and cannot be selected. For a custom control, use [searchNodes and locateNode](api.md).
+
+### `<NodeDetails>`
+
+Place `<NodeDetails className="side" />` inside the panorama's `<StrataCanvas>` and set its position, width and maximum height in CSS. The panel appears only with a selection. Relations separates parents and children from incoming and outgoing edges. Mappings groups cross-layer edges by direction and marks hidden layers and rolled-up counts. Properties shows the node id, type, layer, group and original `attrs`. Long lists support filtering by name, id, layer or relation and load in batches.
+
+Select a neighbour to locate it, revealing its layer if needed. The panel's back button restores the view, tab, filter and scroll position one step at a time for the last 25 steps. The search bar's back button returns directly to the pre-search view. Closing the panel clears the selection. For a custom panel, use [nodeDetails and locateNode](api.md).
+
+**1 hop** shows direct neighbours. **2 hops** keeps them and lists the second ring first. Choose **Find path**, then pick a destination on the canvas or search in the panel and press Enter. Compare up to three routes by hop count and distinguishing nodes or relations. Selecting a route updates the graph and step list together. Arrows show original edge directions. Returning from a node along the route restores the active path and filters.
+
+With multiple candidates, **Compare** shows all routes on the same graph. The colour bars on the route buttons identify exclusive branches. The legend gives the colour and counts for shared nodes and edges. Numbers on the right of each step identify the routes it belongs to. Parallel edges fan apart. Switching routes updates the emphasis and step numbers without moving the camera. Toggle **Compare** again to show only the active route.
+
+All three modes share direction and relation type filters. **Outgoing only** or **Incoming only** restricts every step. Selecting multiple types allows any of them. Changing filters reruns the query for the same destination; **All types** resets only the types. Only the visible projection participates, so expand tables first for field-level routes. **All** leaves exploration and restores the camera. See [local exploration](api.md#local-exploration).
+
+### `usePathLibrary`
+
+Mount once in the panorama. Pass `actions` to `NodeDetails` and put `library` in an always-visible bottom toolbar so saved paths remain available without a selection.
+
+```tsx
+function PathTools() {
+  const strata = useStrata()
+  const { actions, library } = usePathLibrary(strata, {
+    storageKey: 'shop:paths:v1',
+    shareUrl: '/graph?data=shop',
+  })
+  return <>
+    <NodeDetails pathActions={actions} />
+    <div className="bottom-tools">{library}</div>
+  </>
+}
+```
+
+Use a distinct `storageKey` per graph. The current browser's `localStorage` holds up to 50 removable bookmarks per key. Shared links use a `shareUrl` opening the same graph plus a `#kg-path=` fragment, restored after layout. Include only public parameters. Recipients need access to that graph. Links are limited to 16,384 characters. A selectable URL appears when clipboard access fails. The export button downloads a [high-resolution PNG](api.md#saving-and-sharing-paths).
+
+### `<NodeLens>`
+
+Place `<NodeLens />` inside `<StrataCanvas>` alongside `<NodeTip />` to resolve [overlapping hits](api.md#events). It shows a 3× crop without labels and a list with layer and group names. Choose a numbered marker or a row. More than six candidates get a filter instead of markers. Names, layers, groups and ids are searchable. Escape or a click outside dismisses the chooser without selecting. The main camera stays in place.
+
 ### `<PathList>` (`kgstrata/react/path`)
 
 A list of questions; clicking one plays its path and lists the steps, lit as the path reaches them, struck through when skipped in a hidden layer.
@@ -201,7 +242,7 @@ const paths: PathItem[] = [
 | `path` | `PathApi \| null` | Plugin API. Default: the `'path'` plugin from `<StrataCanvas plugins>`. |
 | `nodeInfo` | `(id) => { label, layer }` | Name and layer shown for each step. Default: looked up in `strata.data` (`nodeInfoFrom(data, locale)`; names given per language in the panel's language). |
 | `active` / `onActiveChange` | `string \| null` / `(id) => void` | Controlled selection. |
-| `progress` | `PathProgress` | Supply progress directly (SSR, tests). |
+| `progress` | `PathProgress` | Supply progress directly (SSR, tests). Repeated visits light up in order. Pass the plugin's `stepIndices` for folded or skipped steps. |
 
 ### `<DiffPanel>` (`kgstrata/react/diff`)
 
@@ -257,7 +298,9 @@ Node names come from `strata.data`. `auditItems(audit, label?, t?)` returns the 
 
 Colours are CSS custom properties on `:root`. Override them on `:root` or on any ancestor.
 
-The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it. `themeVars(theme)` returns the same map (`--kgs-bg` and `--kgs-overlay` from `background`; `--kgs-text`, `--kgs-border*`, `--kgs-hover`, `--kgs-pressed`, `--kgs-track` from `label.primary`; `--kgs-text-2` from `label.secondary`; `--kgs-text-3` from `plate.caption`; `--kgs-accent*` from `accent`; with the light theme, `--kgs-mark` from `accent` too, and a lighter `--kgs-shadow`), `themeRule(selector, vars)` the CSS, for a container of your own.
+The theme feeds them too: `<StrataCanvas>` writes the variables that follow from its instance's theme on its own container, as a zero-specificity rule (`:where([data-kgs-scope="…"]){…}` in its `<style>`), and updates them after `setTheme`. It only writes the ones whose value differs from what `DARK` gives, so with the default theme it writes nothing and your `:root` values apply. When it does write one, it wins over values inherited from ancestors, while a `className` or `style` on the container still wins over it.
+
+`themeVars(theme)` derives `--kgs-bg` and `--kgs-overlay` from `background`, `--kgs-text`, `--kgs-border*` and `--kgs-track` from `label.primary`, `--kgs-text-2` from `label.secondary`, `--kgs-text-3` from `plate.caption` and `--kgs-accent*` from `accent`. Hover and pressed states use `label.primary` in dark mode and `accent` in light mode. Light mode also sets the badge colours, layer marker, control glow, visibility button background and panel shadow. Use `themeRule(selector, vars)` for a container of your own.
 
 
 | Variable | Default | Used for |
@@ -277,6 +320,8 @@ The theme feeds them too: `<StrataCanvas>` writes the variables that follow from
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | Layer badge background |
 | `--kgs-badge-text` | `#ffcf8a` | Layer badge text |
 | `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | Layer marker bar (the light theme sets it to `accent`) |
+| `--kgs-glow` | Accent glow per control | Control glow (layer markers, sliders and playback); `none` in light mode |
+| `--kgs-eye-bg` | `rgba(var(--kgs-accent-rgb), 0.1)` | Background of the visible layer's eye button; `transparent` in light mode |
 | `--kgs-radius` | `12px` | Corner radius of `.kgs-panel` |
 | `--kgs-shadow` | `0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset` | Shadow of `.kgs-panel` (the light theme sets a lighter one) |
 

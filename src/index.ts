@@ -10,6 +10,7 @@ export {
   type LayoutInfo,
   type LayoutProvider,
   type NodeInfo,
+  type OverlapInfo,
   type PointerPosition,
   type SelectInfo,
   type SelectSource,
@@ -35,3 +36,10 @@ export {
 export type { Spotlight } from './styler.js'
 export type { LabelMode, LabelOptions } from './types.js'
 export * from './headless.js'
+export type { NodeMatch, NodeSearchOptions } from './engine/search.js'
+export type { NodeDetails, NodeRelation } from './engine/details.js'
+export type { NodeExploration, ExplorationNode, ExplorationFilter } from './engine/explore.js'
+export { isSubgraphBookmark, subgraphColors, type Subgraph, type SubgraphBookmark, type SubgraphEdit, type SubgraphGroup, type SubgraphImageOptions } from './engine/subgraph.js'
+export type { SubgraphPlacement } from './engine/subgraph-layout.js'
+export type { PathComparison } from './comparison.js'
+export { isPathBookmark, type PathBookmark } from './engine/bookmark.js'

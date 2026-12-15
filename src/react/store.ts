@@ -11,6 +11,8 @@ import type { DataIssue, StrataData } from '../types.js'
 
 /** Engine state available as React state (`useStrataState`): where the value is read and which event changes it. */
 export interface StrataState {
+  /** Working subgraph, or null outside free exploration. */
+  subgraph: Strata['subgraph']
   /** Each layer and whether it is visible (`strata.layers`). */
   layers: LayerInfo[]
   /** Hero, follow flag and weights (`strata.hero`); `null` without an instance. */
@@ -30,7 +32,7 @@ export interface StrataState {
 export type StrataStateKey = keyof StrataState
 
 /** The members of `Strata` the state stores use (tests can pass a fake). */
-export type StrataSource = Pick<Strata, 'on' | 'layers' | 'hero' | 'expanded' | 'focus' | 'locale' | 'messages' | 'theme' | 'layoutInfo'>
+export type StrataSource = Pick<Strata, 'on' | 'layers' | 'hero' | 'expanded' | 'focus' | 'locale' | 'messages' | 'theme' | 'layoutInfo' | 'subgraph'>
 
 interface Spec<K extends StrataStateKey> {
   event: keyof StrataEvents
@@ -40,6 +42,7 @@ interface Spec<K extends StrataStateKey> {
 }
 
 const SPECS: { [K in StrataStateKey]: Spec<K> } = {
+  subgraph: { event: 'subgraph', read: (s) => s.subgraph },
   layers: { event: 'layers', read: (s) => s.layers },
   hero: { event: 'hero', read: (s) => s.hero },
   expanded: { event: 'expanded', read: (s) => s.expanded },
@@ -51,7 +54,7 @@ const SPECS: { [K in StrataStateKey]: Spec<K> } = {
 }
 
 /** The values without an instance. */
-export const EMPTY_STATE: Readonly<StrataState> = Object.freeze({ layers: [], hero: null, expanded: [], focus: null, locale: { locale: DEFAULT_LOCALE, messages: {} }, theme: null, layout: null })
+export const EMPTY_STATE: Readonly<StrataState> = Object.freeze({ layers: [], hero: null, expanded: [], focus: null, locale: { locale: DEFAULT_LOCALE, messages: {} }, theme: null, layout: null, subgraph: null })
 
 /** Structural equality over JSON-like values: unchanged content keeps the old reference, so React does not re-render. */
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -233,11 +236,14 @@ export function heroPair(hero: HeroInfo | null, layers: LayerInfo[]): [LayerInfo
   return isDual(hero) && layers.length === 2 ? [layers[0], layers[1]] : null
 }
 
-/** A path step's status: lit, skipped (in a hidden layer), or pending. */
-export function stepStatus(id: string, live: { ids: string[]; reached: number }): 'lit' | 'skipped' | 'pending' {
-  const at = live.ids.indexOf(id)
-  if (at >= 0) return at < live.reached ? 'lit' : 'pending'
-  return live.ids.length > 0 ? 'skipped' : 'pending'
+// 手动提供的进度可能只有访问序列：按顺序消费，每次访问只认一次。
+export function stepStatuses(ids: readonly string[], live: { ids: string[]; reached: number; stepIndices?: number[] }) {
+  let next = 0
+  return ids.map((id, k) => {
+    const at = live.stepIndices?.[k] ?? (live.ids[next] === id ? next++ : -1)
+    if (at >= 0) return at < live.reached ? 'lit' : 'pending'
+    return live.stepIndices || live.ids.length > 0 ? 'skipped' : 'pending'
+  })
 }
 
 /** Counts occurrences per key, in order of first appearance. */
@@ -302,23 +308,30 @@ const alpha = (hex: string, a: number) => {
 /** 面板要用的那几个变量按主题怎么算 */
 function allVars(t: Theme): Record<string, string> {
   const ink = t.label.primary
+  const light = t.scheme === 'light'
   return {
     '--kgs-bg': t.background,
-    '--kgs-overlay': alpha(t.background, 0.72),
-    '--kgs-border': alpha(ink, 0.07),
-    '--kgs-border-strong': alpha(ink, 0.13),
+    '--kgs-overlay': alpha(t.background, light ? 0.92 : 0.72),
+    '--kgs-border': alpha(ink, light ? 0.1 : 0.07),
+    '--kgs-border-strong': alpha(ink, light ? 0.2 : 0.13),
     '--kgs-text': ink,
     '--kgs-text-2': t.label.secondary,
     '--kgs-text-3': t.plate.caption,
     '--kgs-accent': t.accent,
     '--kgs-accent-rgb': rgbOf(t.accent) ?? '159, 230, 255',
-    '--kgs-hover': alpha(ink, 0.04),
-    '--kgs-pressed': alpha(ink, 0.07),
+    '--kgs-hover': alpha(light ? t.accent : ink, 0.04),
+    '--kgs-pressed': alpha(light ? t.accent : ink, light ? 0.1 : 0.07),
     '--kgs-track': alpha(ink, 0.14),
     // 层列表里每层前面的色条：夜景是一道冰蓝的光，纸上是一道墨
-    '--kgs-mark': t.scheme === 'light' ? t.accent : 'linear-gradient(90deg, #9fb4ff, #9fe6ff)',
+    '--kgs-mark': light ? t.accent : 'linear-gradient(90deg, #9fb4ff, #9fe6ff)',
+    ...(light && {
+      '--kgs-badge-bg': '#fff1ce',
+      '--kgs-badge-text': '#874507',
+      '--kgs-glow': 'none',
+      '--kgs-eye-bg': 'transparent',
+    }),
     // 面板的投影：纸上用一层淡影，夜景那样重的黑影和顶边的高光在浅底上是脏的
-    '--kgs-shadow': t.scheme === 'light' ? '0 6px 24px rgba(0, 0, 0, 0.1)' : '0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset',
+    '--kgs-shadow': light ? '0 8px 28px rgba(36, 73, 137, 0.08), 0 2px 4px rgba(36, 73, 137, 0.04)' : '0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset',
   }
 }
 

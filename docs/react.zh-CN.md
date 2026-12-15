@@ -67,7 +67,7 @@ export function Graph({ data }: { data: StrataData }) {
 | `onTheme` | `(theme: Theme) => void` | `theme` |
 | `onLayout` | `(info: LayoutInfo) => void` | `layout`（打开了 `options.layoutWorker` 时：大图的布局开始在 Web Worker 里算，或者新数据画上了） |
 
-事件回调和 `onIssues` 每次都现取，换了新函数不会重新订阅。`tick` 没有对应的 prop，用 `useStrataEvent(strata, 'tick', cb)`。
+事件回调在首次 `setData` 前订阅。同步事件（包括首次 `layout` 结果或 Worker 的 `pending: true`）可能先于 `onReady` 到达。事件回调和 `onIssues` 每次都现取，换了新函数不会重新订阅。数据更新不依赖 `onIssues`。`tick` 没有对应的 prop，用 `useStrataEvent(strata, 'tick', cb)`。
 
 React 严格模式下，开发时会挂载两次：组件创建、销毁、再创建。`onReady` 也会调两次，所以它可以返回清理函数。
 
@@ -123,6 +123,7 @@ const PLUGINS = [pathPlugin()] as const
 | `'layers'` | `LayerInfo[]` | `strata.layers`、`layers` 事件 | `[]` |
 | `'hero'` | `HeroInfo \| null` | `strata.hero`、`hero` 事件 | `null` |
 | `'expanded'` | `string[]` | `strata.expanded`、`expanded` 事件 | `[]` |
+| `'subgraph'` | `Subgraph \| null` | `strata.subgraph`、`subgraph` 事件，见[自由探索与自定义子图](api.zh-CN.md#自由探索与自定义子图) | `null` |
 | `'focus'` | `string \| null` | `strata.focus`、`focus` 事件（只在一层时；几层并存时是 `null`） | `null` |
 | `'locale'` | `{ locale, messages }` | `strata.locale`、`strata.messages`，`locale` 事件 | `{ locale: 'en', messages: {} }` |
 | `'theme'` | `Theme \| null` | `strata.theme`，`theme` 事件 | `null` |
@@ -179,6 +180,46 @@ const PLUGINS = [pathPlugin()] as const
 | `info` | `HoverInfo \| null` | 自己给悬停状态。 |
 | `offset` | `[number, number]` | 离指针多远（px），缺省 `[16, 14]`。 |
 
+### `<NodeSearch>`
+
+在全景的 `<StrataCanvas>` 中放入 `<NodeSearch />`。可按名称、id、图层、分组或父节点搜索，再按层筛选。按 Ctrl+K、Cmd+K 或 / 聚焦搜索框，上下键选择，Enter 定位，Escape 关闭。连续定位后，返回箭头恢复第一次定位前的视图。超过 `childLimit` 的结果标明原因且不可选。自定义控件可调用 [searchNodes 和 locateNode](api.zh-CN.md)。
+
+### `<NodeDetails>`
+
+在全景的 `<StrataCanvas>` 中放入 `<NodeDetails className="side" />`，用 CSS 指定位置、宽度和最大高度。面板只在选中节点时显示。关系页分列父子、上游（指向本节点）和下游（从本节点出发）；跨层映射页按相同方向分组，标出隐藏层及合并条数。属性页展示节点标识、类型、图层、分组和原始 `attrs`。长列表可按名称、id、图层或关系筛选，也可分批加载。
+
+点关联节点即可定位，必要时自动显示所在层。面板返回键逐步恢复视图、页签、筛选和滚动位置，保留最近 25 步。搜索框的返回键直接恢复搜索前视图。关闭面板会取消选中。自定义面板可调用 [nodeDetails 和 locateNode](api.zh-CN.md)。
+
+「一跳」展示直接邻居，「两跳」保留直接邻居并优先列出距离为两跳的节点。「找路径」支持在图中点选终点，或在面板搜索终点并按 Enter。面板按跳数列出至多 3 条路径，标出不同的中间节点或关系。点选路径会同步更新图和步骤列表，箭头表示原始关系方向。沿途查看节点后返回会恢复所选路径和筛选条件。
+
+有多条候选时，「对比路径」把它们叠在同一张图上。路径按钮上的色条对应独有分支，图例标出共用节点和关系的颜色与数量。步骤右侧的数字是所属路径编号；两端相同但关系不同的线会错开。切换候选只更新当前路线的强调和步骤编号，镜头保持不动。再次点「对比路径」只看当前路线。
+
+三种模式共用方向和关系类型筛选。选「仅出向」或「仅入向」可限制每一步的方向，勾选多种类型可保留其中任一种。修改条件会重新查询同一终点；「全部类型」只重置类型。只在当前可见的投影图中查找，字段级路径需要先展开对应的表。「全图」退出探索并恢复镜头。详见[局部探索](api.zh-CN.md#局部探索)。
+
+### `usePathLibrary`
+
+在全景中挂载一次。将 `actions` 交给 `NodeDetails`，将 `library` 放在始终可访问的底部工具栏，即使没有选中节点也能打开收藏。
+
+```tsx
+function PathTools() {
+  const strata = useStrata()
+  const { actions, library } = usePathLibrary(strata, {
+    storageKey: 'shop:paths:v1',
+    shareUrl: '/graph?data=shop',
+  })
+  return <>
+    <NodeDetails pathActions={actions} />
+    <div className="bottom-tools">{library}</div>
+  </>
+}
+```
+
+每份数据使用独立的 `storageKey`。收藏存于当前浏览器的 `localStorage`，每个键最多 50 条，可取消收藏。分享地址由指向同一份数据的 `shareUrl` 和 `#kg-path=` 片段组成，布局完成后自动恢复。地址只应包含可公开的参数；接收方需要能访问该图。链接长度上限为 16,384 个字符，无法写入剪贴板时显示可复制的地址。导出按钮下载 [高清 PNG](api.zh-CN.md#保存与分享路径)。
+
+### `<NodeLens>`
+
+在 `<StrataCanvas>` 内与 `<NodeTip />` 并列放一个 `<NodeLens />`，即可处理[重叠节点的选择](api.zh-CN.md#事件)。局部图放大三倍，不叠文字。点编号或带图层和分组的列表项即可选中。候选超过六个时，用筛选框代替编号，可按名称、图层、分组或 id 查找。按 Escape 或点外侧取消，主图镜头保持原位。
+
 ### `<PathList>`（`kgstrata/react/path`）
 
 一列问题：点一个就走它的路径，下面列出每一步，走到的点亮，在隐藏层里跳过的划掉。
@@ -201,7 +242,7 @@ const paths: PathItem[] = [
 | `path` | `PathApi \| null` | 插件的接口，缺省用 `<StrataCanvas plugins>` 里装的 `'path'`。 |
 | `nodeInfo` | `(id) => { label, layer }` | 每一步显示的名字和层，缺省从 `strata.data` 里查（`nodeInfoFrom(data, locale)`；按语言给的名字按面板的语言挑）。 |
 | `active` / `onActiveChange` | `string \| null` / `(id) => void` | 受控的选中。 |
-| `progress` | `PathProgress` | 直接给进度（服务端渲染、测试）。 |
+| `progress` | `PathProgress` | 直接给进度（服务端渲染、测试）。重复访问同一节点按顺序点亮。有折叠或跳步时带上插件的 `stepIndices`。 |
 
 ### `<DiffPanel>`（`kgstrata/react/diff`）
 
@@ -257,7 +298,9 @@ const PLUGINS = [auditPlugin()] as const
 
 颜色、面板的圆角和投影都是 `:root` 上的 CSS 变量，在 `:root` 或任意外层容器上改。
 
-主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。`themeVars(theme)` 给出同一张表（`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-hover`、`--kgs-pressed`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`；亮色主题下 `--kgs-mark` 也来自 `accent`，`--kgs-shadow` 换成淡影），`themeRule(选择器, 变量)` 给出 CSS，自己的容器也能用。
+主题也会设它们：`<StrataCanvas>` 把能从实例的主题推出来的变量写在自己的容器上，是一条特异度为 0 的规则（它自己的 `<style>` 里的 `:where([data-kgs-scope="…"]){…}`），`setTheme` 以后跟着换。只写和 `DARK` 推出来的值不一样的那几个：用缺省主题时一个都不写，你在 `:root` 上设的照样生效；写了的，盖得过从外层继承来的值，而你写在容器上的 `className`、`style` 仍然盖得过它。
+
+`themeVars(theme)` 给出同一张表。`--kgs-bg`、`--kgs-overlay` 来自 `background`；`--kgs-text`、`--kgs-border*`、`--kgs-track` 来自 `label.primary`；`--kgs-text-2` 来自 `label.secondary`；`--kgs-text-3` 来自 `plate.caption`；`--kgs-accent*` 来自 `accent`。`--kgs-hover` 和 `--kgs-pressed` 在夜景下取 `label.primary`，亮色下取 `accent`。亮色还设置徽标配色、层标记、控件光晕、显隐按钮底色和面板投影。自己的容器可以用 `themeRule(选择器, 变量)` 生成 CSS。
 
 
 | 变量 | 缺省 | 用在 |
@@ -277,6 +320,8 @@ const PLUGINS = [auditPlugin()] as const
 | `--kgs-badge-bg` | `rgba(255, 190, 110, 0.18)` | 层徽标的底色 |
 | `--kgs-badge-text` | `#ffcf8a` | 层徽标的字 |
 | `--kgs-mark` | `linear-gradient(90deg, #9fb4ff, #9fe6ff)` | 层前面的小条（亮色主题下设成 `accent`） |
+| `--kgs-glow` | 各控件的强调色光晕 | 层标记、滑块和播放按钮的光晕，亮色为 `none` |
+| `--kgs-eye-bg` | `rgba(var(--kgs-accent-rgb), 0.1)` | 层可见时显隐按钮的底色，亮色为 `transparent` |
 | `--kgs-radius` | `12px` | `.kgs-panel` 的圆角 |
 | `--kgs-shadow` | `0 8px 32px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset` | `.kgs-panel` 的投影（亮色主题下换成一层淡影） |
 

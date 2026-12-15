@@ -24,6 +24,49 @@ const joinOf = (a: MappingAudit, s: string, t: string) => a.joins.find((j) => j.
 const route = (a: MappingAudit, s: string, t: string) => relOf(a, s, t).paths.map((p) => p.nodes.join('>'))
 
 describe('auditMappings', () => {
+  it('同一外键既给到表又给到字段，不重复报告连接和路径', () => {
+    const d = data(
+      [['o:a'], ['o:b'], ['a'], ['b'], ['a.id', 'a'], ['b.a', 'b']],
+      [rel('o:a', 'o:b'), map('o:a', 'a'), map('o:b', 'b'), fk('a', 'b'), fk('a.id', 'b.a')],
+    )
+    const a = auditMappings(d)
+    expect(a.joins.map((j) => j.id)).toEqual(['a|fk|b'])
+    expect(route(a, 'o:a', 'o:b')).toEqual(['a>b'])
+  })
+
+  it.each([1999, 2000, 2001])('%i 条最短路径：按权重排在截取之前，不受外键顺序影响', (count) => {
+    const ends = Array.from({ length: count }, (_, i) => 'end' + String(i).padStart(4, '0'))
+    const d = data(
+      [['o:a'], ['o:b'], ['start'], ...ends.map((id): [string] => [id])],
+      [rel('o:a', 'o:b'), map('o:a', 'start'), ...ends.map((id, i) => map('o:b', id, i === count - 1 ? 100 : 1)), ...ends.map((id) => fk('start', id))],
+    )
+    const first = auditMappings(d, { maxPaths: 1 }).relations[0].paths
+    expect(first).toMatchObject([{ weight: 101, nodes: ['start', ends.at(-1)] }])
+    expect(auditMappings({ ...d, relations: d.relations.toReversed() }, { maxPaths: 1 }).relations[0].paths).toEqual(first)
+  })
+
+  it('密集的多跳并列路径保留最重的起终点，再按节点和外键 id 排序', () => {
+    const mids = Array.from({ length: 350 }, (_, i) => 'm' + i)
+    const d = data(
+      [['o:a'], ['o:b'], ['a'], ['z'], ['b'], ['y'], ...mids.map((id): [string] => [id])],
+      [rel('o:a', 'o:b'), map('o:a', 'a'), map('o:a', 'z', 9), map('o:b', 'b'), map('o:b', 'y', 7),
+        ...mids.flatMap((m) => [fk('a', m), fk('z', m), fk(m, 'b'), fk(m, 'y'), { ...fk(m, 'y'), id: 'alt-' + m }])],
+    )
+    const paths = auditMappings(d, { throughUnmapped: true }).relations[0].paths
+    expect(paths.map((p) => p.joins)).toEqual([['z|fk|m0', 'alt-m0'], ['z|fk|m0', 'm0|fk|y'], ['z|fk|m1', 'alt-m1']])
+    expect(paths.map((p) => p.weight)).toEqual([16, 16, 16])
+  })
+
+  it('maxPaths 不是有限数时使用默认上限，不无限枚举并列路径', () => {
+    const d = data(
+      [['o:a'], ['o:b'], ['a'], ['b']],
+      [rel('o:a', 'o:b'), map('o:a', 'a'), map('o:b', 'b'), ...['d', 'c', 'b', 'a'].map((id) => ({ ...fk('a', 'b'), id }))],
+    )
+    for (const maxPaths of [NaN, Infinity]) {
+      expect(auditMappings(d, { maxPaths }).relations[0].paths.map((p) => p.joins[0])).toEqual(['a', 'b', 'c'])
+    }
+  })
+
   it('同一张表 0 跳；一条外键 1 跳；经一张有映射的表 2 跳；外键不管方向', () => {
     const a = auditMappings(
       data(

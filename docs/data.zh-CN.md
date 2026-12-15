@@ -159,6 +159,7 @@ type LocalizedText = string | { [locale: string]: string }
 上卷出来的关系：
 
 - id 是 `` `${画出来的起点}|${type ?? ''}|${画出来的终点}` ``，`members` 列出原来那几条关系的 id；
+- 同一起终点、同一类型的直接关系如果也用这个 id，就一起上卷。它的分量计入一次，id 记在 `members` 里，名称以它为准。使用其他 id 的直接关系单独保留；
 - 只要有一条是 `primary`，它就是 `primary`；
 - `attrs` **不**带过来：它们属于各条原始关系，合在一起只能靠猜。上卷出来的关系没有 `attrs`；要看原始的，按 `members` 去 `normalize(data).data.relations` 里找，或者展开节点把它们画出来。所以对比两版时，表收着的话 `attrs` 的变化要展开以后才报出来。
 
@@ -176,7 +177,7 @@ type LocalizedText = string | { [locale: string]: string }
 
 ## 校验
 
-`validate(data, { locale })` 返回 `DataIssue` 列表，不抛异常。`setData` 和 `normalize` 也会跑它，返回同样的列表。
+`validate(data, { locale })` 接受已解析的 JSON（`unknown`）或 `StrataData`，返回 `DataIssue` 列表。JSON 文本的语法错误由调用方在 `JSON.parse` 时处理。`setData` 和 `normalize` 也会跑校验，返回同样的列表。
 
 ```ts
 interface DataIssue {
@@ -187,11 +188,12 @@ interface DataIssue {
 }
 ```
 
-`error` 表示用不了：带 `id` 的是那一项用不了、会被丢掉，不带 `id` 的（`version`）是整份数据用不了；`warning` 表示能用但多半写错了。下表逐条写明 `normalize`（也就是 `setData`）怎么处理。
+`error` 表示用不了：带 `id` 的是那一项用不了、会被丢掉，不带 `id` 的（`version`、`invalid-shape`）是整份数据用不了；`warning` 表示能用但多半写错了。下表逐条写明 `normalize`（也就是 `setData`）怎么处理。
 
 | `code` | 级别 | 什么时候 | 怎么处理 |
 |---|---|---|---|
 | `version` | error | `version` 不是 `2`。 | 整份数据用不了：`normalize` 交回一张空图，`setData` 什么都不画、保留原来的数据，只返回问题。没有 `id`（`isFatal(issue)` 是 `true`）。 |
+| `invalid-shape` | error | 缺少 `layers`、`nodes`、`relations` 数组，或元素、分组、标识等结构错误。 | 整份拒绝，和 `version` 一样。消息指出首处错误，例如 `nodes[0].layer`。空数组有效；名称和数值范围的问题见下表。 |
 | `duplicate-grouping` | warning | 两个分组维度 id 相同。 | 后面的不算。 |
 | `duplicate-group` | warning | 同一维度里两个组 id 相同。 | 后面的不算。`id` 是组的 id。 |
 | `duplicate-layer` | error | 两层 id 相同。 | 后面的丢掉。 |

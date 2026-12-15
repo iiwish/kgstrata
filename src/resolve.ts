@@ -47,7 +47,7 @@ export interface ValidateOptions {
 
 const groupKey = (grouping: string, group: string) => `${grouping}/${group}`
 
-/** Whether an issue makes the whole input unusable: an `error` without `id` (today only a wrong contract version). */
+/** Whether an issue makes the whole input unusable: an `error` without `id` (wrong version or invalid structure). */
 export function isFatal(issue: DataIssue): boolean {
   return issue.level === 'error' && issue.id === undefined
 }
@@ -76,8 +76,56 @@ export function hasLocalizedText(data: StrataData): boolean {
   )
 }
 
-/** Checks the data and lists the issues. An `error` with `id` makes that item unusable (it is dropped); an `error` without `id` (wrong contract version) makes the whole input unusable; a `warning` is usable but probably a mistake. Never throws. */
-export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssue[] {
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+// 只查读入 JSON 后遍历和引用所需的结构；名字的回退、权重范围、重复和悬空引用仍由语义校验处理。
+function invalidPath(input: Record<string, unknown>): string | null {
+  if (input.title !== undefined && typeof input.title !== 'string') return 'title'
+  if (!Array.isArray(input.layers)) return 'layers'
+  if (!Array.isArray(input.nodes)) return 'nodes'
+  if (!Array.isArray(input.relations)) return 'relations'
+  if (input.groupings !== undefined && !Array.isArray(input.groupings)) return 'groupings'
+  for (const [i, g] of (input.groupings ?? []).entries()) {
+    if (!record(g)) return `groupings[${i}]`
+    if (typeof g.id !== 'string') return `groupings[${i}].id`
+    if (!Array.isArray(g.groups)) return `groupings[${i}].groups`
+    for (const [j, group] of g.groups.entries()) {
+      if (!record(group)) return `groupings[${i}].groups[${j}]`
+      if (typeof group.id !== 'string') return `groupings[${i}].groups[${j}].id`
+      if (group.color !== undefined && typeof group.color !== 'string') return `groupings[${i}].groups[${j}].color`
+    }
+  }
+  for (const [i, l] of input.layers.entries()) {
+    if (!record(l)) return `layers[${i}]`
+    if (typeof l.id !== 'string') return `layers[${i}].id`
+    if (l.grouping !== undefined && typeof l.grouping !== 'string') return `layers[${i}].grouping`
+  }
+  for (const [i, n] of input.nodes.entries()) {
+    if (!record(n)) return `nodes[${i}]`
+    if (typeof n.id !== 'string') return `nodes[${i}].id`
+    if (typeof n.layer !== 'string') return `nodes[${i}].layer`
+    if (n.type !== undefined && typeof n.type !== 'string') return `nodes[${i}].type`
+    if (n.parent !== undefined && typeof n.parent !== 'string') return `nodes[${i}].parent`
+    if (n.groups !== undefined && (!record(n.groups) || Object.values(n.groups).some((id) => typeof id !== 'string'))) return `nodes[${i}].groups`
+    if (n.importance !== undefined && typeof n.importance !== 'number') return `nodes[${i}].importance`
+    if (n.weight !== undefined && typeof n.weight !== 'number') return `nodes[${i}].weight`
+    if (n.attrs !== undefined && !record(n.attrs)) return `nodes[${i}].attrs`
+  }
+  for (const [i, r] of input.relations.entries()) {
+    if (!record(r)) return `relations[${i}]`
+    if (typeof r.source !== 'string') return `relations[${i}].source`
+    if (typeof r.target !== 'string') return `relations[${i}].target`
+    if (r.id !== undefined && typeof r.id !== 'string') return `relations[${i}].id`
+    if (r.type !== undefined && typeof r.type !== 'string') return `relations[${i}].type`
+    if (r.primary !== undefined && typeof r.primary !== 'boolean') return `relations[${i}].primary`
+    if (r.weight !== undefined && typeof r.weight !== 'number') return `relations[${i}].weight`
+    if (r.attrs !== undefined && !record(r.attrs)) return `relations[${i}].attrs`
+  }
+  return null
+}
+
+/** Checks parsed JSON or typed data. A wrong version or invalid structure returns a fatal error without an id. Item errors and warnings are reported on structurally usable inputs. Does not parse JSON strings. */
+export function validate(input: unknown, opts: ValidateOptions = {}): DataIssue[] {
   const locale = opts.locale ?? DEFAULT_LOCALE
   const issues: DataIssue[] = []
   // 消息键缺省就是 issue.<code>；同一个 code 有几种说法的（bad-weight、duplicate-relation）单独给键
@@ -85,7 +133,20 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
   const text = (code: string, vars: Vars, key?: MessageKey) => message(locale, key ?? (`issue.${code}` as MessageKey), vars)
   const err = (code: string, vars: Vars, id?: string, key?: MessageKey) => issues.push({ level: 'error', code, message: text(code, vars, key), id })
   const warn = (code: string, vars: Vars, id?: string, key?: MessageKey) => issues.push({ level: 'warning', code, message: text(code, vars, key), id })
-  if ((data as { version?: unknown }).version !== 2) err('version', { got: String((data as { version?: unknown }).version) })
+  if (!record(input)) {
+    err('invalid-shape', { path: '$' })
+    return issues
+  }
+  if (input.version !== 2) {
+    const v = input.version
+    err('version', { got: v !== null && typeof v === 'object' ? (Array.isArray(v) ? 'array' : 'object') : String(v) })
+  }
+  const path = invalidPath(input)
+  if (path) {
+    err('invalid-shape', { path })
+    return issues
+  }
+  const data = input as unknown as StrataData
 
   const groupings = new Map<string, Set<string>>()
   for (const g of data.groupings ?? []) {
@@ -177,7 +238,7 @@ export function validate(data: StrataData, opts: ValidateOptions = {}): DataIssu
 /** Normalizes: drops broken items (all in `issues`), fills defaults, keeps everything else, including folded children and their relations. A layer's grouping defaults to the first; missing relation ids are generated and invalid weights count as 1; a `parent` that is missing, in another layer or in a cycle is ignored. */
 export function normalize(data: StrataData, opts: ResolveOptions = {}): { data: Normalized; issues: DataIssue[] } {
   const issues = validate(data, { locale: opts.locale })
-  // 整份数据用不了（契约版本不对）：什么都不收，交回一张空图和问题
+  // 整份数据用不了：什么都不收，交回一张空图和问题
   if (issues.some(isFatal)) return { data: { groups: [], layers: [], nodes: [], relations: [] }, issues }
   const bad = new Set(issues.filter((i) => i.level === 'error' && i.id !== undefined).map((i) => `${i.code}:${i.id}`))
   const styles = { ...DEFAULT_NODE_STYLES, ...opts.nodeStyles }
@@ -377,8 +438,9 @@ export function project(data: Normalized, expanded: Iterable<string> = [], opts:
   }
 
   const links: ResolvedLink[] = []
+  const hasFolded = nodeOf.size < byId.size
   /** 上卷后合在一起的：起点 + 类型 + 终点 → 那一条 */
-  const rolled = new Map<string, ResolvedEdge | ResolvedLink>()
+  const rolled = new Map<string, ResolvedEdge & ResolvedLink>()
   for (const r of data.relations) {
     const s = topOf(r.source)
     const t = topOf(r.target)
@@ -387,29 +449,37 @@ export function project(data: Normalized, expanded: Iterable<string> = [], opts:
     const ls = byId.get(s)!.layer
     const lt = byId.get(t)!.layer
     const lifted = s !== r.source || t !== r.target
-    const key = `${s}|${r.type ?? ''}|${t}`
-    if (lifted) {
+    const key = hasFolded ? `${s}|${r.type ?? ''}|${t}` : undefined
+    const label = ls === lt ? (r.label ?? r.type) || undefined : r.label
+    // 表级关系的缺省 id 和字段上卷的 id 相同：两种顺序都要合并。另有 id 的平行边独立保留。
+    const mergeable = key !== undefined && (lifted || r.id === key)
+    if (mergeable) {
       const hit = rolled.get(key)
-      if (hit) {
+      if (hit && hit.source === s && hit.target === t && (hit.type ?? '') === (r.type ?? '')) {
         hit.weight = (hit.weight ?? 1) + r.weight
-        hit.members!.push(r.id)
-        if (r.primary && ls !== lt) (hit as ResolvedLink).primary = true
+        ;(hit.members ??= [hit.id]).push(r.id)
+        delete hit.attrs
+        if (r.primary && ls !== lt) hit.primary = true
+        // 同时有直接关系时，沿用它在收起前的名称。
+        if (!lifted) {
+          if (label !== undefined) hit.label = label
+          else delete hit.label
+        }
         continue
       }
     }
-    const item: ResolvedEdge & ResolvedLink = { id: lifted ? key : r.id, source: s, target: t, weight: r.weight }
+    const item: ResolvedEdge & ResolvedLink = { id: mergeable ? key : r.id, source: s, target: t, weight: r.weight }
     if (r.type !== undefined) item.type = r.type
+    if (label !== undefined) item.label = label
     if (lifted) item.members = [r.id]
     else if (r.attrs) item.attrs = r.attrs
     if (ls === lt) {
-      if (r.label ?? r.type) item.label = r.label ?? r.type
       layers[ls].edges!.push(item)
     } else {
-      if (r.label !== undefined) item.label = r.label
       if (r.primary) item.primary = true
       links.push(item)
     }
-    if (lifted) rolled.set(key, item)
+    if (mergeable) rolled.set(key, item)
   }
 
   const resolved: Resolved = { groups: data.groups, layers, links, folded }

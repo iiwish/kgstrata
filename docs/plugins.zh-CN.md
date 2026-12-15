@@ -37,7 +37,7 @@ path.on('step', ({ ids, reached }) => console.log(`${reached}/${ids.length}`))
 | `play(ids)` | `(ids: string[]) => void` | 按顺序走这些节点，每 0.8 秒一步（`STEP`）。收起的子节点算在画出来的祖先头上；连着两步落在同一个节点上合成一步；隐藏层里的步骤跳过，前后两步之间画虚线。会清掉选中、放开单层的聚焦、镜头框住整条路径。`setData` 之前调不起作用。 |
 | `clear()` | `() => void` | 停下并忘掉这条路径。镜头是路径框的、用户之后没动过的话，回到总览。 |
 | `ids` | `string[] \| null` | `play` 给的 id，没有是 `null`。 |
-| `progress` | `PathProgress` | `{ ids, reached }`：实际走的步骤（跳过隐藏层、合并之后）和点亮了几步。和 `step` 事件带的一样。 |
+| `progress` | `PathProgress` | `{ ids, reached, stepIndices? }`：实际走的步骤和点亮了几步。实际步骤和输入不同时，`stepIndices[k]` 是原步骤 `k` 在 `ids` 中从 0 起的下标（跳过为 -1，合并的步骤用同一下标）。和 `step` 事件带的一样。 |
 | `shot(opts?)` | `(opts?: { duration?: number }) => void` | 镜头框住整条路径。`duration` 单位秒（缺省 1.2，`0` 直接跳过去）。 |
 | `on('step', cb)` | `() => void` | `progress` 变了时调：又点亮了一步，或者隐藏层、展开节点以后实际走的步骤变了。 |
 
@@ -305,12 +305,13 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 | 成员 | 含义 |
 |---|---|
 | `overlay(layer)` | 加一个叠加层。 |
-| `onFrame(cb)` | 每帧在样式之前调，带 `{ time, dt }`。 |
+| `onFrame(cb, needsFrame?)` | 每帧在样式之前调，带 `{ time, dt }`。可选的判断函数决定是否继续申请下一帧。 |
+| `invalidate?.()` | 插件状态变化后请求绘制，同一帧前的多次请求会合并。 |
 | `onChange(cb)` | `'data'` 换了数据；`'model'` 全景重建了（展开、收起）；`'hidden'` 隐藏的层变了；`'mode'` 有模式接管了；`'theme'` 换了主题（自己建的模型、颜色按 `ctx.theme` 重来）。 |
 | `onExpand(cb)` | 展开、收起时在核心重建之前调。返回 `true` 表示这次由你处理，核心就不重建。 |
 | `onDispose(cb)` | `strata.dispose()` 时调。 |
 | `registerView(key, { get, set })` | 在 `strata.view` / `setView()` 里加一项。重名时抛 `view-core-key` 或 `view-key-taken`。 |
-| `on(event, cb)` | 核心的事件（名字和 `strata.on` 一样）。 |
+| `on(event, cb, options?)` | 和 `strata.on` 一样订阅核心事件。被动订阅 `tick` 不会请求绘制。 |
 
 没有 `emit`：插件不能伪造核心事件（`hover`、`select`、`hero`……）。调上面的方法（`select`、`followTo`、`releaseFocus`；接管和交还会发 `hover(null)`）时由核心自己发。插件自己的事件用接口上的 `Emitter`，两个自带的插件都是这么做的。
 
@@ -330,6 +331,8 @@ export function myPlugin(): StrataPlugin<{ hello(): void }> {
 3. **核心的后处理**：隐藏的层淡出（节点、线、盘面）。模式也走这一步。
 
 `onFrame` 的回调在第 1 步之前调。
+
+帧钩子、叠加层和接管模式默认要求连续绘制。允许空闲休眠时，给 `onFrame` 传第二个参数，或给叠加层、模式实现 `needsFrame` 方法，例如 `() => playing`。它只决定是否请求下一帧，其他来源请求绘制时回调仍然执行。播放开始或插件在引擎外更新状态时调用 `ctx.invalidate?.()` 唤醒。休眠期间引擎时钟暂停。
 
 ### 例子：高亮某一类节点
 

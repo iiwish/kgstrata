@@ -2,7 +2,7 @@
 // 所以恢复写成对一个“目标”的一串调用：引擎是那个目标，测试里换成记账的假目标。
 
 import type { ViewRegistry } from '../plugin.js'
-import { layersOf, type Core } from './core.js'
+import { emit, layersOf, type Core } from './core.js'
 import { heroInfoOf } from './hero.js'
 import { arrange } from './layers.js'
 import type { HeroInfo, LayerInfo, ShotName, ShotOptions, StrataView } from './types.js'
@@ -130,14 +130,13 @@ export function viewTargetOf(c: Core, e: ViewEngine, slots: ViewRegistry, restor
     applySlots: (view) => slots.apply(view as Record<string, unknown>),
     restoreSelected,
     flyTo: (cam) => {
-      c.autoFrame = false
-      c.pluginFramed = false
+      c.framing = 'manual'
       c.renderer.rig.fly({ pos: cam.position, target: cam.target }, 0)
     },
-    reframe: () => void (c.autoFrame && e.shot('overview', { duration: 0 })),
+    reframe: () => void (c.framing === 'overview' && e.shot('overview', { duration: 0 })),
     done: () => {
-      c.events.emit('hero', e.hero)
-      c.events.emit('layers', e.layers)
+      emit(c, 'hero', e.hero)
+      emit(c, 'layers', e.layers)
     },
   }
 }

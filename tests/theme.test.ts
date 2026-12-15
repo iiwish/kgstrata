@@ -1,6 +1,7 @@
 import type { ShaderMaterial } from 'three'
 import { afterEach, describe, expect, it } from 'vitest'
 import { small } from './fixtures/small'
+import { rgb } from '../src/color'
 import { Strata } from '../src/engine'
 import { layoutStrata } from '../src/layout'
 import { StrataError } from '../src/locale'
@@ -106,6 +107,31 @@ describe('主题', () => {
 })
 
 describe('亮色主题', () => {
+  it('面板上的正文、辅助文字和强调色在浅底上都有足够的对比度', () => {
+    const luminance = (hex: string) => {
+      const [r, g, b] = rgb(hex)
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    for (const color of [LIGHT.label.primary, LIGHT.label.secondary, LIGHT.plate.caption, LIGHT.accent]) {
+      expect((luminance(LIGHT.background) + 0.05) / (luminance(color) + 0.05)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('浅底标签加大、加重，选中时仍有独立的强调层级', () => {
+    const data = project(normalize(small(2)).data)
+    const layout = layoutStrata(data, { radius: 26 })
+    const state = { hover: -1, selected: -1, focusLayer: null, stage: null, spot: null, group: -1, time: 0 }
+    const dark = new Styler(buildModel(data, layout, DARK)).resolve(state)
+    const light = new Styler(buildModel(data, layout, LIGHT))
+    const rest = light.resolve(state).nodes[0].label!
+    expect(rest.size).toBeGreaterThan(dark.nodes[0].label!.size)
+    expect(rest.weight).toBe(500)
+    const selected = light.resolve({ ...state, selected: 0 }).nodes[0]
+    expect(selected.label).toMatchObject({ weight: 600, color: LIGHT.highlight, full: true })
+    expect(selected.ring?.alpha).toBeGreaterThan(0)
+    expect(light.resolve(state).nodes[0].label?.weight).toBe(500)
+  })
+
   it("scheme: 'light' 盖在 LIGHT 上；别的覆盖照常；不写还是 DARK", () => {
     expect(createTheme({ scheme: 'light' })).toEqual(LIGHT)
     expect(Object.isFrozen(LIGHT)).toBe(true)

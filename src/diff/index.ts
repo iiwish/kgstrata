@@ -275,6 +275,7 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
     const mode: StrataMode = {
       model,
       base,
+      needsFrame: () => st.playing,
       looks: (frame) => {
         if (st.playing) {
           st.view.t = Math.min(st.diff.duration, st.view.t + frame.dt * 1000 * st.speed)
@@ -355,6 +356,7 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
   const update = (patch: Partial<DiffView>) => {
     const d = state
     if (!d) return
+    ctx.invalidate?.()
     if (patch.layer !== undefined) d.view.layer = patch.layer
     if (patch.t !== undefined && Number.isFinite(patch.t)) d.view.t = Math.min(Math.max(0, patch.t), d.diff.duration)
     if (patch.selectedHunk !== undefined) d.view.selectedHunk = patch.selectedHunk !== null && d.byId.has(patch.selectedHunk) ? patch.selectedHunk : null
@@ -363,6 +365,7 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
   const selectHunk = (id: string | null) => {
     const d = state
     if (!d) return
+    ctx.invalidate?.()
     d.playing = false
     d.view.layer = 'union'
     const k = id !== null ? d.byId.get(id) : undefined
@@ -407,6 +410,7 @@ function install(ctx: StrataContext, options: DiffOptions): DiffApi {
       d.view.layer = 'replay'
       d.view.selectedHunk = null
       d.playing = on
+      ctx.invalidate?.()
     },
     selectHunk,
     shot,

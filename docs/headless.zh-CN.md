@@ -29,8 +29,8 @@ npm install kgstrata
 | `DEFAULT_NODE_STYLES` | 内置的 `type` → 形状表。 |
 | `layoutStrata(resolved, { radius?, anchor? })` | 确定性的布局，返回 `StrataLayout`。同样的输入，同样的输出。 |
 | `layoutToJSON(layout)`、`layoutFromJSON(json)` | 把 `StrataLayout` 存成 JSON（两张 `Map` 换成数组），再读回来。 |
-| `checkLayout(resolved, layout, locale?)` | 这份布局能不能用在这张图上：能用是 `null`，不能用是一条 `layout-incomplete`。 |
-| `isFatal(issue)` | 整份数据用不了的问题（契约版本不对）是 `true`。 |
+| `checkLayout(resolved, layout, locale?, overrides?, anchor?)` | 检查布局是否适合这张图和指定的基准层 id：能用是 `null`，不能用是一条 `layout-incomplete`。 |
+| `isFatal(issue)` | 整份数据用不了的问题（`version`、`invalid-shape`）是 `true`。 |
 | `placeChildren(layout, resolved)` | 在全部收起的布局上，把展开的子节点围着父节点摆上，别的不动。 |
 | `unionData(a, b)` | 两份 `Resolved` 的合集（对比两版时用）。 |
 | `stageOf({ radii, mix, secondaryScale?, spread? })` | 按主角的分量算每层的缩放、亮度、高度。 |
@@ -45,9 +45,9 @@ npm install kgstrata
 ```ts
 // check-model.ts：用 tsx 跑，或者用能直接去掉 TypeScript 类型的 Node 版本跑
 import { readFileSync } from 'node:fs'
-import { validate, type StrataData } from 'kgstrata/headless'
+import { validate } from 'kgstrata/headless'
 
-const data = JSON.parse(readFileSync('model.json', 'utf8')) as StrataData
+const data: unknown = JSON.parse(readFileSync('model.json', 'utf8'))
 const issues = validate(data, { locale: 'zh-CN' })
 for (const i of issues) console.log(`${i.level}\t${i.code}\t${i.id ?? ''}\t${i.message}`)
 process.exit(issues.some((i) => i.level === 'error') ? 1 : 0)
@@ -99,7 +99,10 @@ const strata = new Strata(host, { anchor: 'onto', layout: () => cached })
 strata.setData(data) // 缓存的布局盖住了所有节点时返回 []
 ```
 
-这个函数在布局全部收起的图时调（装了看变化插件时，两版的合集也会问它；那里返回 `null` 让引擎自己算）。布局缺节点、或者和层对不上时，`setData` 返回一条 `layout-incomplete`（warning），布局改为自己算。展开的子节点用 `placeChildren` 添在上面。JSON 不是 `layoutToJSON` 写的（格式 1）时，`layoutFromJSON` 抛 `TypeError`。
+这个函数在布局全部收起的图时调（装了看变化插件时，两版的合集也会问它；那里返回 `null` 让引擎自己算）。展开的子节点用 `placeChildren` 添在上面。
+
+- **读取缓存**：格式 1 的数据不合法时，`layoutFromJSON` 抛 `TypeError`。坐标必须是有限数，半径必须是有限正数，基准层必须是有效的层下标（仅无层时为 `-1`）。拒绝重复的节点或映射键、无效的索引、几何数据和映射分类。调用方在注入之前捕获读取错误，按缓存未命中处理。
+- **使用缓存**：`checkLayout` 还会核对节点覆盖、所在层、分组索引和指定的基准层。提供者返回的布局不兼容时，`setData` 返回一条 `layout-incomplete`（warning）并重算。这不是整张图的指纹校验；缓存键要包含数据版本和布局选项，映射分量变化也要更新缓存。
 
 在 Node 24 里验证过：下面这段两层的数据从构建产物里跑，得到一个一对一的块。
 
@@ -175,7 +178,7 @@ const orphans = audit.joins.filter((j) => j.coverage === 'unused')
 规则：
 
 - **走得通。** 上层关系 A–B 是 `joined`：A 映射到的某个下层节点和 B 映射到的某个下层节点之间，最多 `maxHops` 条连接（默认 3）就连得上。两端在同一个节点上是 0 条。连接是下层里 `type` 在 `joinTypes`（默认 `['fk']`）里的关系，不管方向。`unreachable`：两端都有映射，但没有够短的路径。`unmapped`：有一端没映射到任何东西。
-- **只给最短的。** `paths` 是连接最少的那些路径，最多 `maxPaths` 条（默认 3），两端映射的分量大的在前。不拿更长的路径凑数：有了短的，更长的多半是绕路。
+- **只给最短的。** `paths` 是连接最少的那些路径，最多 `maxPaths` 条（未给或不是有限数时取 3）。先按两端映射的分量之和从大到小排，并列时依次按节点 id 序列、连接 id 序列排序。不拿更长的路径凑数：有了短的，更长的多半是绕路。
 - **没映射的节点不当桥。** 路径不经过上层没有任何东西映射到的下层节点（维表、临时表）：这种表会把不相干的表连起来，把缺口藏住。`throughUnmapped: true` 放开。
 - **连接的覆盖**，每条连接一档：两端映射到的上层节点之间有直接关系是 `direct`（`direct` 列出这些关系）；只被给出的路径走到是 `via-path`（`usedBy`）；都不是就是 `unused`。
 - `unmappedUpper` / `unmappedLower`：这两层之间没有映射的节点。

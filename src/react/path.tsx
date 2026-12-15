@@ -8,7 +8,7 @@ import { pickText, type Locale } from '../locale.js'
 import type { StrataData } from '../types.js'
 import { useLocale, usePlugin, useStrataOr, useText } from './context.js'
 import type { PanelProps } from './panels.js'
-import { cx, stepStatus } from './store.js'
+import { cx, stepStatuses } from './store.js'
 
 /** One question: its text and the nodes its path visits (ids, in order). */
 export interface PathItem {
@@ -82,6 +82,7 @@ export function PathList(props: PathListProps) {
     <div className={cx('kgs-paths', props.className)} style={props.style} role="list" aria-label={t('ui.paths')}>
       {props.paths.map((p) => {
         const on = active === p.id
+        const statuses = on ? stepStatuses(p.nodes, live) : []
         return (
           <section key={p.id} className={cx('kgs-path', on && 'kgs-on')} role="listitem">
             <button type="button" className="kgs-path-question" aria-expanded={on} onClick={() => choose(p)}>
@@ -91,9 +92,9 @@ export function PathList(props: PathListProps) {
               <ol className="kgs-steps">
                 {p.nodes.map((id, k) => {
                   const n = info(id)
-                  const status = stepStatus(id, live)
+                  const status = statuses[k]
                   return (
-                    <li key={id} className={cx('kgs-step', status === 'lit' && 'kgs-lit', status === 'skipped' && 'kgs-skipped')} title={status === 'skipped' ? t('ui.step-skipped') : undefined}>
+                    <li key={k} className={cx('kgs-step', status === 'lit' && 'kgs-lit', status === 'skipped' && 'kgs-skipped')} title={status === 'skipped' ? t('ui.step-skipped') : undefined}>
                       <b>{DIGITS[k] ?? k + 1}</b>
                       <span>{n.label}</span>
                       <em>{n.layer}</em>

@@ -13,7 +13,7 @@ npm install kgstrata three
 
 `three` 是 peer 依赖，范围是 `>=0.154.0 <0.200.0`：0.154 到 0.187 实际跑过（0.153 着色器报错）。`d3-force` 是普通依赖，会自动装上。
 
-核心、`kgstrata/path`、`kgstrata/audit`、`kgstrata/headless`、`kgstrata/react`（连同 `react/path`、`react/audit`）只要这两个包，里面都不加载 WebAssembly。一个最小页面（[原生示例](../examples/vanilla)）连 three.js 打包约 686 kB，gzip 后约 180 kB。
+核心、`kgstrata/path`、`kgstrata/audit` 和 `kgstrata/headless` 只要这两个包。React 入口另需 React 18 或 19。只有版本对比加载 WebAssembly。[原生示例](../examples/vanilla) 的主包连 three.js 约 795 kB，gzip 后约 220 kB。地址加上 `?subgraph` 可以查看带分组标注的独立子图。
 
 按需再装：
 

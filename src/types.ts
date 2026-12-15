@@ -440,6 +440,8 @@ export interface EdgeLook {
   b: EdgeEnd
   /** Height of the quadratic Bézier control point above the midpoint (world units); 0 = straight. The arc's midpoint rises by `arc / 2`. */
   arc: number
+  /** Lateral displacement at the midpoint in CSS pixels, relative to the projected edge direction. */
+  bend?: number
   colorA: string
   colorB: string
   alpha: number
@@ -465,6 +467,8 @@ export interface ExtraEdges {
 }
 
 export interface Looks {
+  /** Use one world-space plane instead of the layer transforms and plates. */
+  flat?: boolean
   nodes: NodeLook[]
   /** One per `base.edges`. */
   edges: EdgeLook[]

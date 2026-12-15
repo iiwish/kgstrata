@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, HalfFloatType, NoToneMapping, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
+import { CanvasTexture, Color, HalfFloatType, Mesh, NoToneMapping, Scene, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
@@ -6,13 +6,14 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { message, StrataError, type Locale } from '../locale.js'
 import { DARK, LAYER_GAP, type Theme } from '../theme.js'
 import type { BaseEdge, BaseNode, EdgeLook, LabelLook, Looks } from '../types.js'
+import { shareBlurProgram } from './bloom.js'
 import { CameraRig } from './camera.js'
 import { Edges } from './edges.js'
 import { createFog, placeFog, type Fog } from './fog.js'
 import { createInk, setInk, type Ink } from './ink.js'
 import { Labels, MAX_SHOWN, MAX_WIDTH, type LabelItem } from './labels.js'
 import { MARK, Marks } from './marks.js'
-import { Nodes, drawnRadius, shrink } from './nodes.js'
+import { Nodes, drawnRadius, screenRadius, shrink, type ScreenPoint } from './nodes.js'
 import { Plates, type PlatesInput } from './plates.js'
 
 /** 节点中心离盘面的高度：浮在盘面上面一点 */
@@ -44,10 +45,22 @@ function createGL(locale: Locale | undefined): WebGLRenderer {
 }
 
 export interface RendererOptions {
+  /** 离屏导出时的逻辑尺寸和像素比。 */
+  fixedSize?: { width: number; height: number; pixel: number }
   /** 这个渲染器用的主题；不写是 DARK */
   theme?: Theme
   /** 报错用的语言；不写是 'en' */
   locale?: Locale
+}
+
+type Insets = { top: number; right: number; bottom: number; left: number }
+const FLAT: number[] = []
+
+function usableInset(w: number, h: number, inset: Insets) {
+  const horizontal = inset.left + inset.right < w * 0.6
+  const vertical = inset.top + inset.bottom < h * 0.6
+  if (horizontal && vertical) return inset
+  return { left: horizontal ? inset.left : 0, right: horizontal ? inset.right : 0, top: vertical ? inset.top : 0, bottom: vertical ? inset.bottom : 0 }
 }
 
 /**
@@ -55,9 +68,8 @@ export interface RendererOptions {
  * 取景只算没被挡住的那块：fitAspect 是它的宽高比，fitHeight 是它占虚拟画布高度的比例（竖直视角按它收窄）。
  * 一个方向上挡掉六成以上就不管那个方向：剩下的太窄，居中也没意义
  */
-export function insetView(w: number, h: number, inset: { top: number; right: number; bottom: number; left: number }) {
-  const [l, r] = inset.left + inset.right < w * 0.6 ? [inset.left, inset.right] : [0, 0]
-  const [t, b] = inset.top + inset.bottom < h * 0.6 ? [inset.top, inset.bottom] : [0, 0]
+export function insetView(w: number, h: number, inset: Insets) {
+  const { left: l, right: r, top: t, bottom: b } = usableInset(w, h, inset)
   if (!l && !r && !t && !b) return { offset: null, fitAspect: w / h, fitHeight: 1 }
   const dx = r - l
   const dy = b - t
@@ -72,13 +84,60 @@ export function insetView(w: number, h: number, inset: { top: number; right: num
 
 /** 指针离节点中心这么近（CSS 像素）就算指着它；节点画得比这大时按它的半径 */
 export const PICK_PX = 14
+const TAP_PX = 22
 
 /**
  * 指针离节点边缘还有多远（CSS 像素）：在圆里是 0，够不着是 null。
  * d：指针到节点中心的距离；r：节点画出来的半径，都是屏幕上的像素
  */
-export function pickGap(d: number, r: number): number | null {
-  return d < Math.max(PICK_PX, r) ? Math.max(0, d - r) : null
+export function pickGap(d: number, r: number, touch = false): number | null {
+  return d < Math.max(touch ? TAP_PX : PICK_PX, r) ? Math.max(0, d - r) : null
+}
+
+/** 实际落在节点上时取最靠前的；手指点中名字优先于附近节点的扩展热区。 */
+export function pickPoint(points: readonly ScreenPoint[], x: number, y: number, looks: Looks, touch: boolean, label = -1) {
+  const limit = touch ? TAP_PX : PICK_PX
+  let best = -1, gap = Infinity, depth = Infinity
+  let named = -1
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]
+    if (!p.depth) continue
+    const l = looks.nodes[i]
+    if (!l?.visible || l.alpha < 0.12) continue
+    if (touch && i === label) named = i
+    const dx = p.x - x, dy = p.y - y
+    const reach = Math.max(limit, p.radius)
+    if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue
+    const d = pickGap(Math.sqrt(dx * dx + dy * dy), p.radius, touch)
+    if (d !== null && (d < gap || (d === gap && p.depth < depth))) {
+      best = i
+      gap = d
+      depth = p.depth
+    }
+  }
+  return gap > 0 && named >= 0 ? named : best
+}
+
+/** 只在点击且需要消歧时收集。实际点中的节点之间才竞争；没点到实体时，保留边缘距离接近的候选。 */
+export function overlapPoints(points: readonly ScreenPoint[], x: number, y: number, looks: Looks, touch: boolean, best: number, label = -1) {
+  const first = points[best]
+  if (!first?.depth) return []
+  const gap = Math.max(0, Math.hypot(first.x - x, first.y - y) - first.radius)
+  if (gap > 0 && touch && best === label) return []
+  const tolerance = gap === 0 ? 0 : gap + (touch ? 4 : 1.5)
+  const hits: { index: number; gap: number; depth: number }[] = []
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]
+    if (!p.depth || !looks.nodes[i]?.visible || looks.nodes[i].alpha < 0.12) continue
+    const dx = p.x - x, dy = p.y - y
+    const reach = p.radius + tolerance
+    if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue
+    const d = pickGap(Math.sqrt(dx * dx + dy * dy), p.radius, touch)
+    if (d !== null && d <= tolerance) hits.push({ index: i, gap: d, depth: p.depth })
+  }
+  if (hits.length < 2) return []
+  return hits.sort((a, b) => a.gap - b.gap || a.depth - b.depth || a.index - b.index)
+    .map(({ index }) => ({ index, x: points[index].x, y: points[index].y, radius: points[index].radius }))
 }
 
 export class StrataRenderer {
@@ -111,6 +170,8 @@ export class StrataRenderer {
   world: Float32Array = new Float32Array(0)
   private ends = new Float32Array(0)
   private items: LabelItem[] = []
+  private points: ScreenPoint[] = []
+  private readonly projected = new Vector3()
   private itemLooks: LabelLook[] = []
   /** 每层当前高度（缓动中）和目标高度 */
   heights: number[] = []
@@ -121,13 +182,18 @@ export class StrataRenderer {
   private backdrop: CanvasTexture
   /** dispose 过了：之后的调用什么都不做 */
   private disposed = false
+  private warmed = false
   /** 换了主题，盘面还没按新主题建 */
   private platesStale = false
   width = 1
   height = 1
   private pixel = 1
+  private readonly fixedSize?: RendererOptions['fixedSize']
   /** 四边被面板挡住的宽度（CSS 像素）：投影中心挪到没被挡住那块的正中 */
   private inset = { top: 0, right: 0, bottom: 0, left: 0 }
+  private labelInset = this.inset
+  /** 只取下一帧的局部，在文字叠上去之前复制。 */
+  preview: { target: HTMLCanvasElement; x: number; y: number; zoom: number } | null = null
 
   constructor(
     private readonly host: HTMLElement,
@@ -141,13 +207,14 @@ export class StrataRenderer {
     this.plates = new Plates(theme, this.fog, this.ink)
     this.nodes = new Nodes(this.fog, this.ink)
     this.marks = new Marks(this.fog, this.ink, 8192)
-    this.edges = new Edges(this.fog, this.ink)
-    this.labels = new Labels(theme, 8000)
+    this.edges = new Edges(this.fog, this.ink, this.gl.capabilities.isWebGL2 ? this.gl.capabilities.maxTextureSize : 0)
+    this.fixedSize = opts.fixedSize
+    this.pixel = this.fixedSize?.pixel ?? Math.min(window.devicePixelRatio || 1, 2)
+    this.labels = new Labels(theme, 8000, this.pixel)
     this.backdrop = makeBackdrop(theme)
     this.gl.outputColorSpace = SRGBColorSpace
     this.gl.toneMapping = NoToneMapping
     this.gl.setClearColor(new Color(theme.background), 1)
-    this.pixel = Math.min(window.devicePixelRatio || 1, 2)
     this.gl.setPixelRatio(this.pixel)
     host.appendChild(this.gl.domElement)
     this.gl.domElement.style.display = 'block'
@@ -162,6 +229,7 @@ export class StrataRenderer {
     const renderPass = new RenderPass(this.scene, this.rig.camera)
     // 阈值 1：只有亮度超过 1 的才泛光。静止时没有东西超过 1；悬停、选中、路径、变化才会
     this.bloom = new UnrealBloomPass(new Vector2(1, 1), 0.38, 0.32, 1.0)
+    shareBlurProgram(this.bloom)
     const output = new OutputPass()
     this.composer.addPass(renderPass)
     this.composer.addPass(this.bloom)
@@ -197,37 +265,72 @@ export class StrataRenderer {
     this.overlay.remove(this.labels.mesh)
     const cap = this.labels.capacityOf
     this.labels.dispose()
-    this.labels = new Labels(theme, cap)
+    this.labels = new Labels(theme, cap, this.pixel)
     this.labels.setResolution(this.width, this.height)
     this.overlay.add(this.labels.mesh)
+  }
+
+  /** Submit shader compilation for the first large graph without drawing or waiting for the GPU. */
+  warmup(nodes: number, edges: number) {
+    if (this.warmed || this.base || this.disposed || this.gl.getContext().isContextLost()) return
+    this.warmed = true
+    this.reserve(nodes)
+    this.edges.ensure(edges)
+    const gl = this.gl
+    const prior = gl.getRenderTarget()
+    const camera = this.rig.camera
+    // 主场景和泛光在线性离屏目标上，标签在屏幕上。目标不同会编出用不到的颜色空间变体。
+    try {
+      gl.setRenderTarget(this.composer.readBuffer)
+      gl.compile(this.scene, camera)
+      const b = this.bloom
+      if (b.enabled && b.separableBlurMaterials) {
+        // 用与全屏三角形相同的无光照几何特征，不往正式场景里挂对象，也不执行后处理。
+        const passes = new Scene()
+        const materials = [b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, b.blendMaterial]
+        passes.add(new Mesh(this.nodes.mesh.geometry, materials.filter(Boolean)))
+        gl.compile(passes, camera)
+      }
+      gl.setRenderTarget(null)
+      gl.compile(this.overlay, camera)
+      // 同步布局可能长时间不交还主线程。只提交，不轮询编译状态，也不等 GPU。
+      gl.getContext().flush()
+    } finally {
+      gl.setRenderTarget(prior)
+    }
+  }
+
+  private reserve(nodes: number) {
+    // 标签槽位、标记数量跟着节点数长：每个节点两个标签槽位、最多四个标记
+    if (nodes * 2 > this.labels.capacityOf) {
+      this.overlay.remove(this.labels.mesh)
+      this.labels.dispose()
+      this.labels = new Labels(this.theme, nodes * 2 + 512, this.pixel)
+      this.labels.setResolution(this.width, this.height)
+      this.overlay.add(this.labels.mesh)
+    }
+    if (nodes * 4 > this.marks.capacity) {
+      this.scene.remove(this.marks.mesh)
+      this.marks.dispose()
+      this.marks = new Marks(this.fog, this.ink, nodes * 4 + 512)
+      this.scene.add(this.marks.mesh)
+    }
   }
 
   setBase(base: RendererBase) {
     if (this.disposed) return
     this.base = base
-    // 标签槽位、标记数量跟着节点数长：每个节点两个标签槽位、最多四个标记
-    if (base.nodes.length * 2 > this.labels.capacityOf) {
-      this.overlay.remove(this.labels.mesh)
-      this.labels.dispose()
-      this.labels = new Labels(this.theme, base.nodes.length * 2 + 512)
-      this.labels.setResolution(this.width, this.height)
-      this.overlay.add(this.labels.mesh)
-    }
-    if (base.nodes.length * 4 > this.marks.capacity) {
-      this.scene.remove(this.marks.mesh)
-      this.marks.dispose()
-      this.marks = new Marks(this.fog, this.ink, base.nodes.length * 4 + 512)
-      this.scene.add(this.marks.mesh)
-    }
+    this.reserve(base.nodes.length)
     this.nodes.build(base.nodes)
     this.plates.build(base.plates, this.pixel)
     this.platesStale = false
     this.world = new Float32Array(base.nodes.length * 3)
     this.items = []
+    this.points = base.nodes.map(() => ({ x: 0, y: 0, radius: 0, depth: 0 }))
     this.itemLooks = []
     for (let i = 0; i < base.nodes.length * 2; i++) {
       this.itemLooks.push({ text: '', color: '#ffffff', alpha: 0, size: 12, weight: 400, strike: false, priority: 0 })
-      this.items.push({ look: this.itemLooks[i], x: 0, y: 0, z: 0, parent: i % 2 === 1 ? i - 1 : -1, alpha: 0 })
+      this.items.push({ look: this.itemLooks[i], point: this.points[i >> 1], parent: i % 2 === 1 ? i - 1 : -1, alpha: 0 })
     }
     this.labels.resetFades()
     if (this.heights.length !== base.layers) {
@@ -278,20 +381,19 @@ export class StrataRenderer {
     return this.heightGoal[layer] ?? this.heights[layer] ?? 0
   }
 
-  setInset(inset: { top: number; right: number; bottom: number; left: number }) {
+  setInset(inset: Insets) {
     const o = this.inset
     if (o.top === inset.top && o.right === inset.right && o.bottom === inset.bottom && o.left === inset.left) return
     this.inset = { ...inset }
-    this.width = 0
-    this.resize()
+    this.resize(true)
   }
 
-  resize() {
+  resize(insetChanged = false) {
     if (this.disposed) return
-    const w = Math.max(1, this.host.clientWidth)
-    const h = Math.max(1, this.host.clientHeight)
+    const w = this.fixedSize?.width ?? Math.max(1, this.host.clientWidth)
+    const h = this.fixedSize?.height ?? Math.max(1, this.host.clientHeight)
     // 拖到另一块屏幕、浏览器缩放：像素比变了要跟着换
-    const pixel = Math.min(window.devicePixelRatio || 1, 2)
+    const pixel = this.fixedSize?.pixel ?? Math.min(window.devicePixelRatio || 1, 2)
     if (pixel !== this.pixel) {
       this.pixel = pixel
       this.gl.setPixelRatio(pixel)
@@ -299,31 +401,33 @@ export class StrataRenderer {
       this.overlay.remove(this.labels.mesh)
       const cap = this.labels.capacityOf
       this.labels.dispose()
-      this.labels = new Labels(this.theme, cap)
+      this.labels = new Labels(this.theme, cap, pixel)
       this.overlay.add(this.labels.mesh)
       this.width = 0
     }
-    if (w === this.width && h === this.height) return
-    this.width = w
-    this.height = h
-    this.gl.setSize(w, h, false)
-    this.gl.domElement.style.width = `${w}px`
-    this.gl.domElement.style.height = `${h}px`
-    this.composer.setPixelRatio(this.pixel)
-    this.composer.setSize(w, h)
-    this.bloom.resolution.set(w, h)
+    // 面板只改变投影。即使尺寸相同，给 canvas.width 赋值也会清空绘制缓冲。
+    if (w !== this.width || h !== this.height) {
+      this.width = w
+      this.height = h
+      this.gl.setSize(w, h, false)
+      this.gl.domElement.style.width = `${w}px`
+      this.gl.domElement.style.height = `${h}px`
+      this.composer.setPixelRatio(this.pixel)
+      this.composer.setSize(w, h)
+      this.bloom.resolution.set(w, h)
+      this.edges.setResolution(w, h)
+      this.labels.setResolution(w, h)
+    } else if (!insetChanged) return
     this.rig.resize(w, h)
     const cam = this.rig.camera
-    const v = insetView(w, h, this.inset)
+    this.labelInset = usableInset(w, h, this.inset)
+    const v = insetView(w, h, this.labelInset)
     if (v.offset) {
       cam.aspect = v.offset.fullW / v.offset.fullH
       cam.setViewOffset(v.offset.fullW, v.offset.fullH, v.offset.x, v.offset.y, w, h)
     } else cam.clearViewOffset()
     this.rig.fitAspect = v.fitAspect
     this.rig.fitHeight = v.fitHeight
-    cam.updateProjectionMatrix()
-    this.edges.setResolution(w, h)
-    this.labels.setResolution(w, h)
   }
 
   frame(looks: Looks, dt: number, time: number) {
@@ -335,13 +439,23 @@ export class StrataRenderer {
       this.plates.build(base.plates, this.pixel)
       this.platesStale = false
     }
-    // 层高缓动
+    // 收敛时写到准确的终点，静止后再次唤醒不会有残余位移。
+    let moving = false
+    const k = Math.min(1, dt * 4)
     for (let i = 0; i < this.heights.length; i++) {
-      this.heights[i] += ((this.heightGoal[i] ?? 0) - this.heights[i]) * Math.min(1, dt * 4)
-      this.scales[i] += ((this.scaleGoal[i] ?? 1) - this.scales[i]) * Math.min(1, dt * 4)
+      const y = this.heightGoal[i] ?? 0
+      const scale = this.scaleGoal[i] ?? 1
+      this.heights[i] += (y - this.heights[i]) * k
+      this.scales[i] += (scale - this.scales[i]) * k
+      if (Math.abs(y - this.heights[i]) < 0.001 && Math.abs(scale - this.scales[i]) < 1e-5) {
+        this.heights[i] = y
+        this.scales[i] = scale
+      } else moving = true
     }
     this.plates.setPose(this.heights, this.scales)
-    const S = this.scales
+    this.plates.group.visible = !looks.flat
+    const S = looks.flat ? FLAT : this.scales
+    const Y = looks.flat ? FLAT : this.heights
     // 节点世界坐标
     const W = this.world
     for (let i = 0; i < base.nodes.length; i++) {
@@ -349,7 +463,7 @@ export class StrataRenderer {
       if (!l) continue
       const sc = S[l.layer] ?? 1
       W[i * 3] = l.x * sc
-      W[i * 3 + 1] = this.layerY(l.layer) + l.lift + FLOAT
+      W[i * 3 + 1] = (Y[l.layer] ?? 0) + l.lift + FLOAT
       W[i * 3 + 2] = l.z * sc
     }
     // 边两端
@@ -365,29 +479,45 @@ export class StrataRenderer {
       const sa = S[e.a.layer] ?? 1
       const sb = S[e.b.layer] ?? 1
       this.ends[i * 6] = e.a.x * sa
-      this.ends[i * 6 + 1] = this.layerY(e.a.layer) + e.a.lift + FLOAT
+      this.ends[i * 6 + 1] = (Y[e.a.layer] ?? 0) + e.a.lift + FLOAT
       this.ends[i * 6 + 2] = e.a.z * sa
       this.ends[i * 6 + 3] = e.b.x * sb
-      this.ends[i * 6 + 4] = this.layerY(e.b.layer) + e.b.lift + FLOAT
+      this.ends[i * 6 + 4] = (Y[e.b.layer] ?? 0) + e.b.lift + FLOAT
       this.ends[i * 6 + 5] = e.b.z * sb
     }
-    this.rig.update(dt)
+    this.rig.update(dt, !looks.flat)
     // 标签避让要用这一帧的相机矩阵（OrbitControls 只改了朝向，矩阵要到渲染时才更新）
     this.rig.camera.updateMatrixWorld()
     const focusDist = this.rig.camera.position.distanceTo(this.rig.controls.target)
     placeFog(this.fog, focusDist, this._theme.fog)
-    this.plates.update(looks, this.rig.camera)
+    const ground = !looks.flat && this.plates.update(looks, this.rig.camera)
     this.nodes.update(base.nodes, looks.nodes, W, this.height, S)
-    this.edges.update(drawn, this.ends, time)
+    const flow = this.edges.update(drawn, this.ends, time, this.gl)
     // 标记：光晕、外环、幽灵、脉冲
     this.marks.begin()
+    const cam = this.rig.camera
+    const toPx = cam.projectionMatrix.elements[5] * this.height * 0.5
+    const light = this._theme.scheme === 'light'
     for (let i = 0; i < base.nodes.length; i++) {
       const l = looks.nodes[i]
+      const p = this.points[i]
+      p.depth = 0
       if (!l || !l.visible) continue
       const r = drawnRadius(base.nodes[i]) * Math.max(l.scale, 0.0001) * shrink(S[l.layer] ?? 1)
       const x = W[i * 3]
       const y = W[i * 3 + 1]
       const z = W[i * 3 + 2]
+      if (l.alpha > 0 && l.scale > 0 && r > 0) {
+        const v = this.projected.set(x, y, z).applyMatrix4(cam.matrixWorldInverse)
+        const depth = -v.z
+        v.applyMatrix4(cam.projectionMatrix)
+        if (depth > 0 && v.z >= -1 && v.z <= 1) {
+          p.x = (v.x * 0.5 + 0.5) * this.width
+          p.y = (0.5 - v.y * 0.5) * this.height
+          p.radius = screenRadius(r * toPx / depth, light)
+          if (p.x >= -p.radius && p.x <= this.width + p.radius && p.y >= -p.radius && p.y <= this.height + p.radius) p.depth = depth
+        }
+      }
       if (l.halo) this.marks.push(x, y, z, r * l.halo.size * 2, l.halo.color, l.halo.alpha * l.alpha, MARK.halo)
       if (l.ring) this.marks.push(x, y, z, r * 2 * 1.75, l.ring.color, l.ring.alpha * l.alpha, MARK.ring)
       if (l.ghost) this.marks.push(x, y, z, r * 2 * 1.5, l.color, Math.min(1, l.alpha * 1.4), MARK.ghost)
@@ -399,13 +529,6 @@ export class StrataRenderer {
       const l = looks.nodes[i]
       const main = this.items[i * 2]
       const old = this.items[i * 2 + 1]
-      const r = drawnRadius(base.nodes[i]) * (l ? Math.max(l.scale, 0) * shrink(S[l.layer] ?? 1) : 0)
-      const ax = W[i * 3]
-      const ay = W[i * 3 + 1] + r + 0.12
-      const az = W[i * 3 + 2]
-      main.x = old.x = ax
-      main.y = old.y = ay
-      main.z = old.z = az
       const vis = !!l && l.visible
       main.alpha = old.alpha = vis ? l.alpha : 0
       copyLabel(this.itemLooks[i * 2], vis ? l.label : null)
@@ -413,48 +536,38 @@ export class StrataRenderer {
       // 徽章接在名字后面，截断时也留着
       main.tail = vis && l.label && l.badge ? `  ${l.badge}` : ''
     }
-    this.labels.update(this.items, this.rig.camera, this.width, this.height, dt, focusDist, this.labelLimit, this.labelMaxWidth)
+    const labels = this.labels.update(this.items, this.width, this.height, dt, focusDist, this.labelLimit, this.labelMaxWidth, this.labelInset)
     this.composer.render(dt)
+    if (this.preview) {
+      const { target, x, y, zoom } = this.preview
+      this.preview = null
+      const src = this.gl.domElement
+      const ctx = target.getContext('2d')
+      if (ctx) {
+        const sx = src.width / this.width, sy = src.height / this.height
+        target.width = Math.round(target.clientWidth * sx)
+        target.height = Math.round(target.clientHeight * sy)
+        const w = target.width / zoom, h = target.height / zoom
+        if (w && h) ctx.drawImage(src, x * sx - w / 2, y * sy - h / 2, w, h, 0, 0, target.width, target.height)
+      }
+    }
+    this.labels.upload(this.gl)
     this.gl.autoClear = false
     this.gl.clearDepth()
     this.gl.render(this.overlay, this.rig.camera)
     this.gl.autoClear = true
+    return moving || this.rig.flying || ground || labels || flow
   }
 
-  /**
-   * 屏幕坐标（CSS 像素）下指着的节点：落在节点画出来的圆里就是它（叠着的取靠前的那个），
-   * 都没落进去就取边缘最近的，离中心不超过 PICK_PX
-   */
-  pick(sx: number, sy: number, looks: Looks): number {
-    const base = this.base
-    if (!base || this.disposed) return -1
-    const cam = this.rig.camera
-    const v = new Vector3()
-    // 世界半径 → 屏幕像素：和节点着色器里算光点大小是同一个式子
-    const toPx = cam.projectionMatrix.elements[5] * this.height * 0.5
-    let best = -1
-    let bestGap = Infinity
-    let bestDepth = Infinity
-    for (let i = 0; i < base.nodes.length; i++) {
-      const l = looks.nodes[i]
-      if (!l || !l.visible || l.alpha < 0.12) continue
-      v.set(this.world[i * 3], this.world[i * 3 + 1], this.world[i * 3 + 2]).applyMatrix4(cam.matrixWorldInverse)
-      const depth = -v.z
-      if (depth <= 0) continue
-      const r = (drawnRadius(base.nodes[i]) * Math.max(l.scale, 0) * shrink(this.scales[l.layer] ?? 1) * toPx) / depth
-      v.applyMatrix4(cam.projectionMatrix)
-      if (v.z > 1) continue
-      const x = (v.x * 0.5 + 0.5) * this.width
-      const y = (1 - (v.y * 0.5 + 0.5)) * this.height
-      const gap = pickGap(Math.hypot(x - sx, y - sy), r)
-      if (gap === null) continue
-      if (gap < bestGap || (gap === bestGap && depth < bestDepth)) {
-        bestGap = gap
-        bestDepth = depth
-        best = i
-      }
-    }
-    return best
+  pick(sx: number, sy: number, looks: Looks, touch = false): number {
+    if (!this.base || this.disposed) return -1
+    const slot = touch ? this.labels.pick(sx, sy) : -1
+    return pickPoint(this.points, sx, sy, looks, touch, slot >> 1)
+  }
+
+  overlaps(x: number, y: number, looks: Looks, touch: boolean, best: number) {
+    const slot = touch ? this.labels.pick(x, y) : -1
+    return overlapPoints(this.points, x, y, looks, touch, best, slot >> 1)
   }
 
   /**
@@ -464,9 +577,11 @@ export class StrataRenderer {
    */
   restore() {
     if (this.disposed) return
+    this.warmed = false
     this.gl.setClearColor(new Color(this.theme.background), 1)
     this.backdrop.needsUpdate = true
     this.plates.touch()
+    this.edges.touch()
     this.labels.touch()
     this.width = 0
     this.resize()

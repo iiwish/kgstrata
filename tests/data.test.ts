@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DIFF_AFTER, DIFF_BEFORE, DIFF_REPLACES, GROUPS, PANORAMA, PATHS, diffAfter, groups, layered, layeredPaths, panorama, paths, stress } from '../demo/src/data'
+import { DIFF_AFTER, DIFF_BEFORE, DIFF_REPLACES, GROUPS, PANORAMA, PATHS, diffAfter, groups, layered, layeredPaths, panorama, paths, stress, stressPaths } from '../demo/src/data'
 import { resolve, validate } from '../src/resolve'
 import type { StrataData } from '../src/types'
 
@@ -266,6 +266,21 @@ describe('多层数据', () => {
 })
 
 describe('stress', () => {
+  it('回放沿合成数据的真实关系跨层，不借商城的 id；小图没有映射时不提供问题', () => {
+    expect(stressPaths(stress(1))).toEqual([])
+    const d = stress(3000)
+    const adj = adjacency(d)
+    const at = layerOf(d)
+    const routes = stressPaths(d)
+    expect(routes).toHaveLength(4)
+    expect(new Set(routes.map((p) => p.id)).size).toBe(4)
+    expect(stressPaths(stress(3000, 'en'), 'en').map((p) => p.nodes)).toEqual(routes.map((p) => p.nodes))
+    for (const p of routes) {
+      expect(new Set(p.nodes.map((id) => at.get(id)))).toEqual(new Set(['graph', 'tables']))
+      for (let i = 1; i < p.nodes.length; i++) expect(adj.has(`${p.nodes[i - 1]}|${p.nodes[i]}`)).toBe(true)
+    }
+  })
+
   it('规模符合预期，校验没有问题，且确定', () => {
     const a = stress(3000)
     clean(a)

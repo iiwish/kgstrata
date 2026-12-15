@@ -31,3 +31,8 @@ jobs:
       - run: pnpm build:demo
       # examples/* 用 workspace:* 链到根目录的 dist/，所以排在 pnpm build 之后
       - run: pnpm build:examples
+      - if: matrix.node == 24
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - if: matrix.node == 24
+        run: pnpm check:demo
+        timeout-minutes: 5

@@ -27,7 +27,7 @@ import {
   layerPressed,
   mountStrata,
   sameValue,
-  stepStatus,
+  stepStatuses,
   textFor,
   tipLines,
   zeroHeightWarning,
@@ -193,12 +193,29 @@ describe('路径面板', () => {
   })
 
   it('每一步的状态；查不到的节点原样显示 id', () => {
-    expect(stepStatus('a', { ids: ['a', 'b'], reached: 1 })).toBe('lit')
-    expect(stepStatus('b', { ids: ['a', 'b'], reached: 1 })).toBe('pending')
-    expect(stepStatus('x', { ids: ['a', 'b'], reached: 2 })).toBe('skipped')
-    expect(stepStatus('x', { ids: [], reached: 0 })).toBe('pending')
+    expect(stepStatuses(['a', 'b', 'x'], { ids: ['a', 'b'], reached: 1 })).toEqual(['lit', 'pending', 'skipped'])
+    expect(stepStatuses(['x'], { ids: [], reached: 0 })).toEqual(['pending'])
     expect(nodeInfoFrom(data)('zzz')).toEqual({ label: 'zzz', layer: '' })
     expect(nodeInfoFrom(null)('a')).toEqual({ label: 'a', layer: '' })
+  })
+
+  it('重复访问同一节点按步骤点亮，隐藏层不占进度', () => {
+    const trip = [{ id: 'p', question: 'Round trip', nodes: ['a', 'b', 'c', 'a'] }]
+    const render = (reached: number) => html(<PathList paths={trip} active="p" progress={{ ids: ['a', 'c', 'a'], reached }} />)
+    expect(render(1).match(/kgs-step kgs-lit/g)).toHaveLength(1)
+    expect(render(1)).toContain('class="kgs-step"><b>④</b>')
+    expect(render(2).match(/kgs-step kgs-lit/g)).toHaveLength(2)
+    expect(render(3).match(/kgs-step kgs-lit/g)).toHaveLength(3)
+    expect(render(3).match(/kgs-step kgs-skipped/g)).toHaveLength(1)
+  })
+
+  it('折叠到父节点的两步一起亮，不误报成隐藏层', () => {
+    const trip = [{ id: 'p', question: 'Fields', nodes: ['x.id', 'x.a', 'other', 'x.id'] }]
+    const progress = { ids: ['x', 'other', 'x'], reached: 1, stepIndices: [0, 0, 1, 2] }
+    const out = html(<PathList paths={trip} active="p" progress={progress} />)
+    expect(out.match(/kgs-step kgs-lit/g)).toHaveLength(2)
+    expect(out).not.toContain('kgs-skipped')
+    expect(out).toContain('class="kgs-step"><b>④</b>')
   })
 })
 
@@ -538,6 +555,20 @@ describe('主题 → 面板的 CSS 变量', () => {
     expect(themeVars(DARK)).toEqual({})
     expect(themeVars(createTheme())).toEqual({})
     expect(themeVars(null)).toEqual({})
+  })
+
+  it('浅底控件跟随自定义强调色，关闭夜景光晕，徽标有独立的深色文字', () => {
+    const vars = themeVars(createTheme({ scheme: 'light', accent: '#345678' }))
+    expect(vars).toMatchObject({
+      '--kgs-accent': '#345678',
+      '--kgs-mark': '#345678',
+      '--kgs-hover': 'rgba(52, 86, 120, 0.04)',
+      '--kgs-pressed': 'rgba(52, 86, 120, 0.1)',
+      '--kgs-glow': 'none',
+      '--kgs-eye-bg': 'transparent',
+      '--kgs-badge-text': '#874507',
+    })
+    expect(themeVars(createTheme({ accent: '#345678' }))).not.toHaveProperty('--kgs-glow')
   })
 
   it('换个背景色：面板的底子跟着变，文字的颜色不动', () => {

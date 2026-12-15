@@ -13,7 +13,7 @@
 //
 // 这个文件只放类型和两个小工具（事件、视图状态的登记），不引入渲染器，可以单独测。
 
-import type { HoverInfo, HeroInfo, LayerInfo, LayoutInfo, SelectInfo, StrataView } from './engine/types.js'
+import type { HoverInfo, HeroInfo, LayerInfo, LayoutInfo, OverlapInfo, SelectInfo, StrataView } from './engine/types.js'
 import { DEFAULT_LOCALE, message, StrataError, type Locale, type MessageKey } from './locale.js'
 import type { Model } from './model.js'
 import type { RendererBase, StrataRenderer } from './renderer/index.js'
@@ -30,7 +30,7 @@ export interface StrataPlugin<Api> {
 
 /** Timing of one frame. */
 export interface FrameInfo {
-  /** The engine clock in seconds, since the instance was created. */
+  /** The engine clock in seconds. Paused while the renderer sleeps. */
   time: number
   /** Seconds since the last frame (at most 0.05). */
   dt: number
@@ -38,6 +38,8 @@ export interface FrameInfo {
 
 /** An overlay: draws on top of the core's own look while no mode has taken over. */
 export interface StrataOverlay {
+  /** Whether to request another frame after this one (default true). Use ctx.invalidate to wake. */
+  needsFrame?(): boolean
   /** Asked before step ① of each frame: a sequence of nodes to emphasize (the core's style dims the rest), or `null`. With several overlays the last installed wins. */
   spotlight?(): Spotlight | null
   /** Step ②, after the style: change the emphasized nodes' ranks and labels, write your own part of `Looks.extra`. */
@@ -46,6 +48,8 @@ export interface StrataOverlay {
 
 /** A mode: takes over what each frame draws. */
 export interface StrataMode {
+  /** Whether to request another frame after this one (default true). Use ctx.invalidate to wake. */
+  needsFrame?(): boolean
   /** The model of this picture: layers, hero, hover info and shots follow it. */
   readonly model: Model
   /** What the renderer draws. Nodes and edges may differ from `model` (the union of two versions while comparing); indexes match those of `looks`. */
@@ -105,11 +109,17 @@ export interface FitOptions {
 
 /** The core's public events (event name → payload). */
 export interface StrataEvents {
+  /** A local neighbourhood or path query changed, or null when cleared. */
+  explore: import('./engine/explore.js').NodeExploration | null
+  /** Working subgraph or null on exit. Independent of panorama selection. */
+  subgraph: import('./engine/subgraph.js').Subgraph | null
   /** The node under the pointer; `null` when it leaves, after expand/collapse, and when a mode takes over. Only the pointer causes it. */
   hover: HoverInfo | null
   /** The selection changed: a click (`source: 'pointer'`), or `select()` / restoring with `setView` (`source: 'api'`). */
   select: SelectInfo
-  /** Every rendered frame, with the engine clock in seconds. */
+  /** Subscribing defers ambiguous clicks for the host to resolve. Null closes the chooser. */
+  overlap: OverlapInfo | null
+  /** Every rendered frame, with the engine clock in seconds. Non-passive listeners keep rendering active. */
   tick: number
   /** The focused layer changed (single layer only); the new `strata.focus`. */
   focus: string | null
@@ -183,16 +193,18 @@ export interface StrataContext {
   rebuild(): void
   /** Adds an overlay. Returns the function that removes it. */
   overlay(layer: StrataOverlay): () => void
-  /** Called every frame before step ①. */
-  onFrame(cb: (frame: FrameInfo) => void): () => void
+  /** Request a frame after a plugin state change. Repeated requests coalesce. */
+  invalidate?(): void
+  /** Called before step ①. Runs continuously unless needsFrame returns false between frames. */
+  onFrame(cb: (frame: FrameInfo) => void, needsFrame?: () => boolean): () => void
   onChange(cb: (change: StrataChange) => void): () => void
   /** Asked when nodes are expanded or collapsed: return `true` to handle it yourself (the diff plugin re-compares), and the core does not rebuild the normal view. */
   onExpand(cb: () => boolean | void): () => void
   onDispose(cb: () => void): () => void
   /** Registers a part of the view state (read by `strata.view`, applied by `setView`). The key must not clash with a core key or another plugin's. */
   registerView<V>(key: string, slot: ViewSlot<V>): void
-  /** Subscribes to a core event. */
-  on<K extends keyof StrataEvents>(event: K, cb: (v: StrataEvents[K]) => void): () => void
+  /** Subscribes to a core event. Passive tick listeners observe draws without requesting them. */
+  on<K extends keyof StrataEvents>(event: K, cb: (v: StrataEvents[K]) => void, opts?: { passive?: boolean }): () => void
   /**
    * Follow: makes this layer the hero (layer id, in the picture drawn now; only while `follow` is on;
    * unknown layers are ignored). `refit`: what the camera does afterwards: `'overview'` reframes the
@@ -226,6 +238,11 @@ export interface StrataContext {
 export class Emitter<E> {
   // 事件名 → 回调
   private listeners = new Map<keyof E, Set<(v: never) => void>>()
+
+  /** Whether this event has subscribers. */
+  has(event: keyof E) {
+    return !!this.listeners.get(event)?.size
+  }
 
   /** Subscribes; returns the unsubscribe function. */
   on<K extends keyof E>(event: K, cb: (v: E[K]) => void): () => void {

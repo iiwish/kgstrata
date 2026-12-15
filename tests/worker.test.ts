@@ -86,6 +86,22 @@ describe('BackgroundLayout', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
+  it('大图的对齐、对应块和映射分类与同步布局完全相同', async () => {
+    const bg = new BackgroundLayout()
+    const input = small(2)
+    for (let i = 0; i < 400; i++) {
+      const id = 't' + i
+      input.nodes.push({ id, layer: 'table', label: id })
+      input.relations.push({ source: i % 2 ? 'c:order' : 'c:customer', target: id })
+    }
+    const data = collapsedOf(input)
+    expect(data.links.length).toBeGreaterThanOrEqual(400)
+    const task = bg.run(data, { radius: 95 })
+    await flush()
+    expect(await task).toEqual(layoutStrata(data, { radius: 95 }))
+    bg.cancel()
+  })
+
   it('在 worker 里算，结果和主线程的一样；worker 是 module 类型，地址指着 worker 文件', async () => {
     const bg = new BackgroundLayout()
     expect(bg.available).toBe(true)
@@ -157,6 +173,8 @@ vi.mock('../src/renderer/index.js', () => ({
       this.theme = opts.theme
     }
     setBase = record('setBase')
+    warmup = record('warmup')
+    frame = record('render')
     setLayout = record('setLayout')
     setInset = record('setInset')
     resize() {}
@@ -199,6 +217,70 @@ describe('Strata.setData：大图在后台布局', () => {
     return { seen, order }
   }
 
+  it('预热后没有数据可画时休眠；Worker 结果和排队的视图只唤醒一次', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn))
+    const s = new Strata(host, { layoutWorker: true, idleRotate: false })
+    frames.shift()!(16)
+    expect(frames).toHaveLength(0)
+    s.setData(stress(300))
+    s.setView({ selected: 'n1' })
+    frames.shift()!(48)
+    expect(frames).toHaveLength(0)
+    expect(calls.filter((c) => c.name === 'warmup')).toHaveLength(1)
+    await flush()
+    expect(frames).toHaveLength(1)
+    frames.shift()!(5000)
+    expect(frames).toHaveLength(0)
+    expect(s.selected).toBe('n1')
+    expect(calls.filter((c) => c.name === 'render')).toHaveLength(1)
+    s.dispose()
+  })
+
+  it('首个大图任务先发给 worker，等待期间预热一次，不发布 tick 或提前放开 ready', async () => {
+    let tick!: FrameRequestCallback
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { tick = fn; return 1 })
+    const s = new Strata(host, { layoutWorker: true })
+    const event = vi.fn()
+    s.on('tick', event)
+    const data = stress(300)
+    s.setData(data)
+    const warmups = () => calls.filter((c) => c.name === 'warmup')
+    expect(FakeWorker.made).toHaveLength(1)
+    expect(warmups()).toHaveLength(0)
+    const ready = vi.fn()
+    void s.ready().then(ready)
+    tick(16)
+    tick(32)
+    expect(warmups().map((c) => c.args)).toEqual([[data.nodes.length, data.relations.length]])
+    expect(event).not.toHaveBeenCalled()
+    expect(setBases()).toBe(0)
+    expect(ready).not.toHaveBeenCalled()
+    await flush()
+    expect(ready).toHaveBeenCalledOnce()
+    expect(setBases()).toBe(1)
+    s.dispose()
+  })
+
+  it('替换、销毁和已有图的后台布局不预热过期任务', async () => {
+    let tick!: FrameRequestCallback
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { tick = fn; return 1 })
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(stress(300))
+    s.setData(small(2))
+    tick(16)
+    await flush()
+    s.setData(stress(300))
+    tick(32)
+    expect(calls.some((c) => c.name === 'render')).toBe(true)
+    s.dispose()
+    const other = new Strata(host, { layoutWorker: true })
+    other.setData(stress(300))
+    other.dispose()
+    tick(48)
+    expect(calls.some((c) => c.name === 'warmup')).toBe(false)
+  })
+
   it('setData 马上返回问题；算的时候什么都不换，算好了一步换上，再发 layout、放开 ready()', async () => {
     const s = new Strata(host, { layoutWorker: 0 })
     const { seen, order } = watch(s)
@@ -225,6 +307,27 @@ describe('Strata.setData：大图在后台布局', () => {
     // 和主线程算的一样
     const r = collapsedOf(d)
     expect(baseLayoutOf(s)).toEqual(layoutStrata(r, { radius: 26 }))
+    s.dispose()
+  })
+
+  it('后台替换数据时搜索、详情和定位暂停，ready 后索引指向新图', async () => {
+    const s = new Strata(host, { layoutWorker: 0 })
+    s.setData(small(3))
+    await flush()
+    expect(s.searchNodes('成交额')[0].id).toBe('m:gmv')
+    s.select('m:gmv')
+    expect(s.nodeDetails()?.id).toBe('m:gmv')
+    s.setData(small(2))
+    expect(s.nodeDetails()).toBeNull()
+    expect(s.nodeDetails('c:order')).toBeNull()
+    expect(s.findPath('c:order')).toBeNull()
+    expect(s.focusNeighborhood(1)).toBeNull()
+    expect(s.searchNodes('成交额')).toEqual([])
+    expect(s.locateNode('m:gmv')).toBeNull()
+    await flush()
+    expect(s.searchNodes('成交额')).toEqual([])
+    expect(s.searchNodes('订单')[0].id).toBe('c:order')
+    expect(s.nodeDetails('c:order')?.relations).toHaveLength(3)
     s.dispose()
   })
 
@@ -279,6 +382,7 @@ describe('Strata.setData：大图在后台布局', () => {
     const { seen } = watch(s)
     const d = stress(300)
     s.setData(d)
+    expect(calls.filter((c) => ['warmup', 'setBase'].includes(c.name)).map((c) => c.name)).toEqual(['warmup', 'setBase'])
     expect(seen).toEqual([expect.objectContaining({ pending: false, worker: false })])
     expect(s.data).toBe(d)
     expect(setBases()).toBe(1)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { layoutStrata, placeChildren, unionData } from '../src/layout'
 import { cardCorner, childSections } from '../src/layout/children'
+import { hash01, separate } from '../src/layout/util'
 import { checkLayout, layoutFromJSON, layoutToJSON } from '../src/layout-io'
 // 布局吃的是解析后的数据（内部结构）：这里的样例直接手写成那个样子
 import type { Resolved, ResolvedEdge, ResolvedLink, ResolvedNode, StrataLayout } from '../src/types'
@@ -61,6 +62,32 @@ function sample(): Resolved {
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const layerNodes = (lay: StrataLayout, li: number) => [...lay.nodes.values()].filter((n) => n.layer === li)
+
+describe('对齐层的邻域分离', () => {
+  it('跨格推挤、重合点和固定点：每一轮坐标与按原序穷举完全一致', () => {
+    const pts = Array.from({ length: 520 }, (_, i) => ({
+      id: String(i), x: hash01('x:' + i) * 34 - 17, z: hash01('z:' + i) * 34 - 17, pinned: i % 7 === 0,
+    }))
+    // 当前点和后续点分别被推到新格子后，同一轮就能遇到起初离得远的点。
+    for (const [i, x] of [1.95, 1.6, 4.3, 1.6, 1.95, 4.3, 0, 0].entries()) {
+      pts[i] = { id: String(i), x, z: i < 3 ? -30 : i < 6 ? 30 : 0, pinned: i === 1 || i === 3 }
+    }
+    const reference = structuredClone(pts)
+    const distance = (i: number, j: number) => i < 8 ? 2 : 1 + ((i + j) % 5) / 4
+    for (let n = 0; n < 6; n++) {
+      separate(reference, distance)
+      separate(pts, distance, 2)
+      expect(pts).toEqual(reference)
+    }
+  })
+
+  it('均匀分布的千点只查邻格，不依赖运行机器的速度', () => {
+    const pts = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), x: (i % 40) * 2, z: Math.floor(i / 40) * 2 }))
+    let checks = 0
+    separate(pts, () => { checks++; return 2 }, 2)
+    expect(checks).toBeLessThan(pts.length * 6)
+  })
+})
 
 describe('layoutStrata', () => {
   const data = sample()
@@ -647,6 +674,44 @@ describe('布局的存取和注入', () => {
     expect(() => layoutFromJSON(null)).toThrow(TypeError)
     expect(() => layoutFromJSON({ format: 2 })).toThrow(TypeError)
     expect(() => layoutFromJSON({ ...layoutToJSON(layoutStrata(twoGraphs())), nodes: [{ id: 'x' }] })).toThrow(TypeError)
+  })
+
+  it('缓存不做数字转换，不吞掉重复 id 或损坏的布局元数据', () => {
+    const layout = layoutStrata(sample())
+    const json = layoutToJSON(layout)
+    const bad = [
+      { radii: ['4', null] }, { radii: [0, 1] }, { radii: [-1, 1] }, { radii: [Infinity, 4] },
+      { anchor: 6 }, { anchor: -1 }, { anchor: 0.5 },
+      { nodes: [...json.nodes, json.nodes[0]] },
+      ...[{ layer: 2 }, { layer: 0.1 }, { r: -1 }, { x: null }, { importance: 2 }, { blocks: [999] }].map((change) =>
+        ({ nodes: [{ ...json.nodes[0], ...change }, ...json.nodes.slice(1)] })),
+      { groups: [{ ...json.groups[0], centroid: [1, null] }, ...json.groups.slice(1)] },
+      { blocks: [{ ...json.blocks[0], center: [1] }, ...json.blocks.slice(1)] },
+      { blocks: [{ ...json.blocks[0], aligned: ['missing'] }, ...json.blocks.slice(1)] },
+      { linkClass: [['a', 'unknown']] }, { linkClass: [['a', 'inner'], ['a', 'outer']] },
+    ]
+    for (const change of bad) expect(() => layoutFromJSON({ ...json, ...change })).toThrow(TypeError)
+    expect(layoutFromJSON(json)).toEqual(layout)
+  })
+
+  it('直接注入也检查半径、基准、节点和元数据；无层时只接受 -1', () => {
+    const data = sample()
+    const layout = layoutStrata(data)
+    const nodes = new Map(layout.nodes)
+    const first = data.layers[0].nodes[0].id
+    nodes.set(first, { ...nodes.get(first)!, r: 0 })
+    for (const bad of [{ nodes }, { anchor: -1 }, { anchor: 2 }, { anchor: 0.5 }, { radii: [NaN, 1] }, { radii: [1, -1] },
+      { groups: [] }, { blocks: [] }, { linkClass: new Map([['x', 'invalid']]) }]) {
+      expect(checkLayout(data, { ...layout, ...bad } as StrataLayout)?.code).toBe('layout-incomplete')
+    }
+    expect(checkLayout(data, { ...layout, nodes })?.id).toBe(first)
+    expect(checkLayout({ ...data, groups: data.groups.toReversed() }, layout)?.code).toBe('layout-incomplete')
+    const empty = { groups: [], layers: [], links: [] }
+    const zero = layoutFromJSON(layoutToJSON(layoutStrata(empty)))
+    expect(zero.anchor).toBe(-1)
+    expect(checkLayout(empty, zero)).toBeNull()
+    expect(checkLayout(empty, { ...zero, anchor: 0 })?.code).toBe('layout-incomplete')
+    expect(() => layoutFromJSON({ ...layoutToJSON(zero), anchor: 0 })).toThrow(TypeError)
   })
 
   it('checkLayout：缺节点、层数对不上、节点不在自己那一层都算用不了', () => {

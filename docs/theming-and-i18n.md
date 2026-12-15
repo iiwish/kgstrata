@@ -118,9 +118,10 @@ The two differ in how the scene is drawn, not only in colours. `scheme` decides:
 | Lines, marks, dot grid | Additive blending; overlaps get brighter | Normal blending; overlaps get deeper |
 | Receding (dimmed, fog, supporting layers) | Darker | Fades into the background colour |
 | Emphasis (hover, selection, path) | Brighter, with bloom | Deeper ink and a ring; no bloom |
-| Dot grid | Slightly tinted by group | Neutral grey; tinted only while a group is hovered |
+| Plates | Brighter outer dots define each layer | Translucent surfaces, fine rims, soft group tints and a low-contrast dot grid |
 | Supporting layers | Dimmed | Fade further (`recede`), and so does their dot grid |
-| Nodes | Softly glowing beads | Flat dots with a darker rim, drawn slightly larger |
+| Nodes | Softly glowing beads | Slightly larger, with tonal shading and a pale outline separating them from lines |
+| Labels | Light text on a dark halo | Medium-weight dark text on a light halo; emphasized labels use a heavier weight |
 
 Group colours in the data (`GroupSpec.color`) are usually chosen for a dark ground. In the light theme colours that are too light are deepened, hue kept; colours dark enough are left alone. `inkOf(color)` gives the same result; use it for your own legend.
 
@@ -146,7 +147,7 @@ For your own light theme start from `scheme: 'light'` and override. Setting only
 | `magnitude` | `[1.0, 1.0, 0.98, 0.95, 0.92, 0.88]` | Node brightness per magnitude 0..5 (0 = most important). Keep ≤ 1: bloom is reserved for highlighted things |
 | `haloAlpha` | `[0.17, 0.15, 0.13, 0.11, 0.1, 0.09]` | Soft halo opacity per magnitude |
 | `haloSize` | `[3.0, 3.0, 2.9, 2.8, 2.7, 2.6]` | Halo size (× node radius) per magnitude |
-| `tone.primary` / `tone.aligned` | `#7888f0` / `#7888f0` | Dot grid colour on the anchor layer / on aligned layers |
+| `tone.primary` / `tone.aligned` | `#7888f0` / `#7888f0` | Dot grid colour on the anchor layer / on aligned layers. Also tints the plates and their rims in light mode |
 | `starWhite` | `0.06` | How much white is mixed into a node's group colour |
 | `line` | `#8b96b4` | Neutral colour that lines lean towards |
 | `lineTint` | `0.92` | How much of the end nodes' colours in-layer arcs keep (rest is `line`) |
@@ -157,7 +158,7 @@ For your own light theme start from `scheme: 'light'` and override. Setting only
 
 Notes:
 
-- The React panels are styled with CSS variables. Inside `<StrataCanvas>` the theme sets the ones listed above; in the light theme the layer marker `--kgs-mark` also takes `accent`; badge colours (`--kgs-badge-*`) are CSS only. See [react.md](react.md#styles).
+- In light mode, React panels use `accent` for layer markers, hover and pressed states, dark text on pale badges and soft shadows instead of glowing controls. See [react.md](react.md#styles) for CSS overrides.
 - `familyColors(theme)` in `kgstrata/diff` (used by `<DiffPanel>`) follows `theme.diffScheme`.
 - 0.2 removed `root`, `label.muted` and `plate.dot`, which nothing read, and replaced `fogNear` / `fogFar` (which only mattered before the first frame) by `fog.near` / `fog.far`.
 - Group colours in the data (`GroupSpec.color`) override the palette for that group.

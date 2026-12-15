@@ -1,7 +1,9 @@
+import { PerspectiveCamera, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { adoptMix, carryOver, heroInfoOf, heroOnLoad, NO_HERO, oneHot, shouldFollow, switchHero, yieldHero, type HeroState } from '../src/engine/hero'
 import { HiddenLayers, stageFor } from '../src/engine/layers'
-import { nodePoints, overviewPoints, rimPoints, topPose, worldPoints, type Goals } from '../src/engine/shots'
+import { nodePoints, overviewPlates, rimPoints, topPose, worldPoints, type Goals } from '../src/engine/shots'
+import { plateFrame } from '../src/renderer/camera'
 import { applyView, type ViewTarget } from '../src/engine/view'
 import { insetView } from '../src/renderer/index'
 import type { StrataView } from '../src/engine/types'
@@ -122,10 +124,8 @@ describe('取景的点', () => {
     expect(rimPoints(undefined, 0, g)[0]).toEqual([20, -0, 0])
   })
 
-  it('总览只框可见的层', () => {
-    const pts = overviewPoints([10, 10, 10], new Set([1]), g)
-    expect(pts).toHaveLength(8)
-    expect(new Set(pts.map((p) => p[1]))).toEqual(new Set([-0, -20]))
+  it('总览只框可见的层，按目标缩放计算半径', () => {
+    expect(overviewPlates([10, 10, 10], new Set([1]), g)).toEqual([{ radius: 10, y: -0 }, { radius: 8, y: -20 }])
   })
 
   it('从正上方看：高出最大的盘 6.2 倍', () => {
@@ -203,6 +203,45 @@ describe('视图恢复的顺序', () => {
 
 describe('四边的 inset', () => {
   const none = { top: 0, right: 0, bottom: 0, left: 0 }
+  it.each([
+    { w: 390, h: 844, inset: { ...none, top: 104, bottom: 56 } },
+    { w: 390, h: 844, inset: { ...none, top: 104, bottom: 270 } },
+    { w: 844, h: 390, inset: { ...none, right: 334, top: 56 } },
+    { w: 1360, h: 850, inset: { ...none, left: 198 } },
+    { w: 320, h: 1100, inset: { ...none, left: 108 } },
+    { w: 1440, h: 680, inset: none },
+  ])('总览和俯视：$w x $h 的可用区域容得下整圈盘沿', ({ w, h, inset }) => {
+    const view = insetView(w, h, inset)
+    const width = w - inset.left - inset.right
+    const height = h - inset.top - inset.bottom
+    const opts = { elevation: 0.5, padX: 0.05, padTop: 0.12, padBottom: 0.05, duration: 0 }
+    const plates = [{ y: 16, radius: 46 }, { y: -12, radius: 22 }]
+    const top = topPose(46, 0, view.fitAspect, view.fitHeight)
+    const overview = plateFrame(plates, view, opts)
+    expect(overview.target[0]).toBe(0)
+    expect(overview.target[2]).toBe(0)
+    for (const shot of [top, overview]) {
+      const cam = new PerspectiveCamera(shot.fov ?? 38, w / h, 0.1, 5000)
+      cam.position.set(...shot.pos)
+      cam.lookAt(...shot.target)
+      cam.updateMatrixWorld()
+      const off = view.offset
+      if (off) cam.setViewOffset(off.fullW, off.fullH, off.x, off.y, w, h)
+      const v = new Vector3()
+      let extent = 0
+      for (const { y, radius } of plates) {
+        for (let i = 0; i < 360; i++) {
+          const angle = i * Math.PI / 180
+          v.set(radius * Math.cos(angle), shot === top ? 0 : y, radius * Math.sin(angle)).project(cam)
+          const x = ((1 + v.x) * w - 2 * inset.left) / width - 1
+          const yUp = 1 - ((1 - v.y) * h - 2 * inset.top) / height
+          extent = Math.max(extent, Math.abs(x) / (1 - opts.padX), yUp / (1 - opts.padTop), -yUp / (1 - opts.padBottom))
+        }
+      }
+      expect(extent).toBeLessThanOrEqual(1.00001)
+      expect(extent).toBeGreaterThan(shot === top ? 0.89 : 0.999)
+    }
+  })
   it('没挡着：不偏移', () => {
     expect(insetView(800, 600, none)).toEqual({ offset: null, fitAspect: 800 / 600, fitHeight: 1 })
   })

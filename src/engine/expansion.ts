@@ -69,9 +69,8 @@ export class Expansion {
   }
 
   /** 按现在展开的节点生成要画的图和它的布局；还没有数据是 null */
-  graph(): { data: Resolved; layout: StrataLayout } | null {
+  graph(open = this.expanded): { data: Resolved; layout: StrataLayout } | null {
     if (!this.normal || !this.collapsed || !this.baseLayout) return null
-    const open = this.expanded
     if (open.length === 0) return { data: this.collapsed, layout: this.baseLayout }
     const data = project(this.normal, open, { childLimit: this.childLimit })
     return { data, layout: placeChildren(this.baseLayout, data) }
@@ -105,7 +104,7 @@ export const layoutDefaults = (c: Core, data: Resolved): LayoutOptions => ({ rad
 export function injectedLayout(c: Core, data: Resolved, issues?: DataIssue[]): StrataLayout | null {
   const given = c.options.layout?.(data, layoutDefaults(c, data))
   if (!given) return null
-  const issue = checkLayout(data, given, c.locale, c.messages)
+  const issue = checkLayout(data, given, c.locale, c.messages, c.options.anchor)
   if (!issue) return given
   issues?.push(issue)
   return null

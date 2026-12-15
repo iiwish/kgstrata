@@ -9,12 +9,53 @@ export interface Shot {
 }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+const FOV = 38
+const HALF_TAN = Math.tan((FOV * Math.PI) / 360)
+
+interface FramePlate {
+  y: number
+  radius: number
+}
+
+interface FrameOptions {
+  elevation: number
+  padX: number
+  padTop: number
+  padBottom: number
+  duration: number
+}
+
+/** 从正前方斜看同轴的水平圆盘。相机坐标的上、后两个轴分别为 (0,c,-s)、(0,s,c)。 */
+export function plateFrame(plates: readonly FramePlate[], view: { fitAspect: number; fitHeight: number }, opts: FrameOptions): Shot {
+  const s = Math.sin(opts.elevation)
+  const c = Math.cos(opts.elevation)
+  const ty = HALF_TAN * view.fitHeight
+  const tx = ty * view.fitAspect * (1 - opts.padX)
+  const top = ty * (1 - opts.padTop)
+  const bottom = ty * (1 - opts.padBottom)
+  // 每个画面边界给出一个半空间。圆盘上 a*x+b*z 的最大值是 R*hypot(a,b)。
+  const side = Math.hypot(1 / tx, c)
+  let distance = -Infinity, high = -Infinity, low = Infinity
+  for (const { y, radius } of plates) {
+    distance = Math.max(distance, y * s + radius * side)
+    high = Math.max(high, y * (c + top * s) + radius * Math.abs(top * c - s))
+    low = Math.min(low, y * (c - bottom * s) - radius * (bottom * c + s))
+  }
+  // 让上下两侧允许的目标高度区间相交；左右先撑满时取区间中点。
+  distance = Math.max(distance, (high - low) / (top + bottom))
+  const up = (high + low + (bottom - top) * distance) / 2
+  // 轨道中心落在盘的公共轴上，闲置旋转时整圈边界仍在画幅内。
+  return {
+    pos: [0, up * c + distance * s, distance * c - up * s],
+    target: [0, up / c, 0],
+  }
+}
 
 export class CameraRig {
   readonly camera: PerspectiveCamera
   readonly controls: OrbitControls
-  private from = { pos: new Vector3(), target: new Vector3(), fov: 38 }
-  private to = { pos: new Vector3(), target: new Vector3(), fov: 38 }
+  private from = { pos: new Vector3(), target: new Vector3(), fov: FOV }
+  private to = { pos: new Vector3(), target: new Vector3(), fov: FOV }
   private t = 1
   private duration = 1.2
   idleRotate = true
@@ -25,7 +66,7 @@ export class CameraRig {
   private idleSince = 0
 
   constructor(dom: HTMLElement) {
-    this.camera = new PerspectiveCamera(38, 1, 0.1, 900)
+    this.camera = new PerspectiveCamera(FOV, 1, 0.1, 900)
     this.camera.position.set(0, 34, 70)
     this.controls = new OrbitControls(this.camera, dom)
     this.controls.enableDamping = true
@@ -54,7 +95,7 @@ export class CameraRig {
     this.from.fov = this.camera.fov
     this.to.pos.set(...shot.pos)
     this.to.target.set(...shot.target)
-    this.to.fov = shot.fov ?? 38
+    this.to.fov = shot.fov ?? FOV
     this.t = 0
     this.duration = duration
     if (duration <= 0) {
@@ -75,7 +116,7 @@ export class CameraRig {
     let r = 0
     for (const p of points) r = Math.max(r, c.distanceTo(new Vector3(...p)))
     r = Math.max(r, 5) * (opts.margin ?? 1.25)
-    const fov = 2 * Math.atan(Math.tan((38 * Math.PI) / 360) * this.fitHeight)
+    const fov = 2 * Math.atan(HALF_TAN * this.fitHeight)
     const aspect = Math.max(this.fitAspect, 0.3)
     // 竖屏时按水平视角算，整组盘才放得下
     const hfov = 2 * Math.atan(Math.tan(fov / 2) * aspect)
@@ -86,71 +127,21 @@ export class CameraRig {
     this.fly({ pos, target: [c.x, c.y, c.z] }, opts.duration ?? 1.2)
   }
 
-  /**
-   * 贴着框：从给定的俯角和方位看过去，找一个最近的距离，让这些点都落在画面里（四周留 pad 的空）。
-   * 按真实的透视投影算，不用包围球估——扁的、一头大一头小的一摞层，包围球会估得忽远忽近。
-   */
-  frame(points: [number, number, number][], opts: { elevation: number; azimuth?: number; padX?: number; padTop?: number; padBottom?: number; duration?: number }) {
-    if (!points.length) return
-    const el = opts.elevation
-    const az = opts.azimuth ?? Math.atan2(this.camera.position.x - this.controls.target.x, this.camera.position.z - this.controls.target.z)
-    // 镜头朝向不变，只挪目标点和距离：先把视线方向的三个轴定下来
-    const back = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
-    const right = new Vector3(Math.cos(az), 0, -Math.sin(az))
-    const up = new Vector3().crossVectors(back, right)
-    const ty = Math.tan(((38 * Math.PI) / 180) / 2) * this.fitHeight
-    const tx = ty * Math.max(this.fitAspect, 0.3)
-    const limX = 1 - (opts.padX ?? 0.05)
-    const top = 1 - (opts.padTop ?? 0.1)
-    const bottom = 1 - (opts.padBottom ?? 0.06)
-    const c = new Vector3()
-    for (const p of points) c.add(new Vector3(...p))
-    c.divideScalar(points.length)
-    let radius = 0
-    for (const p of points) radius = Math.max(radius, c.distanceTo(new Vector3(...p)))
-    const v = new Vector3()
-    /** 镜头在 target + back·dist 时，这些点在画面里占到哪（-1..1） */
-    const extent = (target: Vector3, dist: number) => {
-      let x = 0
-      let y0 = Infinity
-      let y1 = -Infinity
-      for (const p of points) {
-        v.set(p[0], p[1], p[2]).sub(target).addScaledVector(back, -dist)
-        const depth = Math.max(-v.dot(back), 1e-3)
-        x = Math.max(x, Math.abs(v.dot(right) / (depth * tx)))
-        const y = v.dot(up) / (depth * ty)
-        y0 = Math.min(y0, y)
-        y1 = Math.max(y1, y)
-      }
-      return { x, y0, y1 }
-    }
-    const target = c.clone()
-    let dist = radius * 3
-    // 距离和上下居中互相影响：来回几轮就稳了
-    for (let round = 0; round < 4; round++) {
-      let lo = radius * 0.3
-      let hi = radius * 12
-      for (let it = 0; it < 28; it++) {
-        const mid = (lo + hi) / 2
-        const e = extent(target, mid)
-        if (e.x <= limX && e.y1 <= top && -e.y0 <= bottom) hi = mid
-        else lo = mid
-      }
-      dist = hi
-      // 上下留的空不一样：把这摞东西在留完空的那块区域里摆正
-      const e = extent(target, dist)
-      const want = (top - bottom) / 2
-      target.addScaledVector(up, ((e.y0 + e.y1) / 2 - want) * dist * ty)
-    }
-    const pos = target.clone().addScaledVector(back, dist)
-    this.fly({ pos: [pos.x, pos.y, pos.z], target: [target.x, target.y, target.z] }, opts.duration ?? 1.2)
+  /** 总览：按整圈盘沿取景，不用反复二分距离，也不把透视下最宽的地方当成左右两个端点。 */
+  frame(plates: readonly FramePlate[], opts: FrameOptions) {
+    if (!plates.length) return
+    this.fly(plateFrame(plates, this, opts), opts.duration)
   }
 
   get flying() {
     return this.t < 1
   }
 
-  update(dt: number) {
+  get rotateDelay() {
+    return Math.max(0, this.idleSince - performance.now())
+  }
+
+  update(dt: number, rotate = true) {
     if (this.t < 1) {
       this.t = Math.min(1, this.t + dt / this.duration)
       const k = ease(this.t)
@@ -162,7 +153,7 @@ export class CameraRig {
         this.camera.updateProjectionMatrix()
       }
     }
-    this.controls.autoRotate = this.idleRotate && this.t >= 1 && performance.now() > this.idleSince
+    this.controls.autoRotate = rotate && this.idleRotate && this.t >= 1 && performance.now() > this.idleSince
     this.controls.update(dt)
   }
 

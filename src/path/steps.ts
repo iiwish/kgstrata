@@ -21,20 +21,30 @@ export interface PathRun {
  * same node merge; steps in hidden layers are skipped and the segment around them is dashed.
  */
 export function stepsOf(indices: readonly number[], layerOf: (i: number) => number, hidden: ReadonlySet<number>): { nodes: number[]; dashed: boolean[] } {
-  const all = indices.filter((i, k, arr) => i >= 0 && i !== arr[k - 1])
+  const { nodes, dashed } = traceSteps(indices, layerOf, hidden)
+  return { nodes, dashed }
+}
+
+// 记录每个原步骤对应的实际访问，折叠到同一节点的相邻步骤共享序号。
+export function traceSteps(indices: readonly number[], layerOf: (i: number) => number, hidden: ReadonlySet<number>) {
   const nodes: number[] = []
   const dashed: boolean[] = []
+  const stepIndices = new Array<number>(indices.length).fill(-1)
   let skipped = false
-  for (const i of all) {
+  for (const [k, i] of indices.entries()) {
+    if (i < 0) continue
     if (hidden.has(layerOf(i))) {
       skipped = true
       continue
     }
-    if (nodes.length > 0) dashed.push(skipped)
-    nodes.push(i)
-    skipped = false
+    if (i !== indices[k - 1]) {
+      if (nodes.length > 0) dashed.push(skipped)
+      nodes.push(i)
+      skipped = false
+    }
+    stepIndices[k] = nodes.length - 1
   }
-  return { nodes, dashed }
+  return { nodes, dashed, stepIndices }
 }
 
 /** How many nodes are lit `elapsed` seconds after the start (0 before the start). */

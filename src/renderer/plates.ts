@@ -27,11 +27,9 @@ import type { Ink } from './ink.js'
 import type { Looks } from '../types.js'
 import { textTexture } from './text.js'
 
-// 盘面：一片均匀的点阵，是这一层的“地面”。同心圆上等距的小方点，一种颜色，铺满整个盘，近大远小。
-// 没有边线：最外两圈的点略亮，盘的轮廓是点出来的。离节点近的点略亮、略带一点那个领域的颜色。
-// 点阵下面还有一层极淡的领域底色（烘成一张贴图），幅度很低、很宽，只够让颜色成片的地方有一点呼应。
-// 涟漪（路径走到哪、哪里变了）画在点上。
+// 盘面：领域底色上铺同心点阵，涟漪画在点上。暗色靠外圈的亮点勾边，亮色在底色上画透光的盘沿。
 const MAX_RIPPLES = 6
+const WASH_SCALE = 1.45
 
 export interface PlateInput {
   index: number
@@ -101,7 +99,7 @@ const dotVertex = (MAX_GROUPS: number) => /* glsl */ `
     float rimDots = aDot.z > 0.955 ? 1.45 : 1.0;
     float b = (0.5 + 0.3 * near + 0.5 * emph * near) * (1.0 - 0.2 * aDot.z * aDot.z) * rimDots * mix(mix(0.3, 0.14, uInk), 1.0, uLayer) * mix(0.62, 1.0, uShrink) * smoothstep(0.12, 0.45, uShrink) * uGround;
     // 纸上着墨：颜色不变，明暗放到透明度上
-    float strength = clamp(b * 0.72, 0.0, 1.0);
+    float strength = clamp(b * 0.49, 0.0, 1.0);
     if (uInk < 0.5) c *= b;
     // 涟漪：一圈从那一点往外扩
     for (int i = 0; i < ${MAX_RIPPLES}; i++) {
@@ -132,7 +130,7 @@ const dotFragment = /* glsl */ `
     // 小方点，边上收一点
     vec2 q = abs(gl_PointCoord - 0.5);
     float a = 1.0 - smoothstep(0.3, 0.5, max(q.x, q.y));
-    gl_FragColor = uInk < 0.5 ? vec4(vColor.rgb * a, 1.0) : vec4(vColor.rgb, 1.0 - pow(1.0 - vColor.a * a, 2.2));
+    gl_FragColor = uInk < 0.5 ? vec4(vColor.rgb * a, 1.0) : vec4(vColor.rgb, vColor.a * (1.0 - smoothstep(0.2, 0.5, length(q))));
   }`
 
 const washVertex = /* glsl */ `
@@ -147,6 +145,8 @@ const washVertex = /* glsl */ `
 
 const washFragment = /* glsl */ `
   uniform sampler2D uMap;
+  uniform vec3 uTone;
+  uniform vec3 uPaper;
   uniform vec3 uNeutralColor;
   uniform float uNeutral;
   uniform float uLayer;
@@ -158,12 +158,22 @@ const washFragment = /* glsl */ `
   void main() {
     vec3 c = texture2D(uMap, vUv).rgb;
     if (uInk > 0.5) {
-      // 贴图是叠加着画的：最大的分量当浓度，除掉它剩下的是色相。纸上是一片淡淡的水彩
+      // 亮色层面：同一张贴图画分区底色、透光的盘沿和外侧投影。
+      float r = length(vUv - 0.5) * ${2 * WASH_SCALE};
+      float px = max(fwidth(r), 0.0001);
+      float d = (r - 1.0) / px;
+      if (d > 10.0) discard;
       float m = max(max(c.r, c.g), max(c.b, 1e-4));
-      vec3 hue = mix(c / m, uNeutralColor, uNeutral);
-      float edgeI = 1.0 - smoothstep(0.34, 0.5, length(vUv - 0.5));
+      vec3 hue = mix(pow(c / m, vec3(2.0)), uNeutralColor, uNeutral);
+      vec3 face = mix(uPaper, uTone, 0.03 + 0.11 * r * r);
+      face = mix(face, hue, min(m * 2.4, 0.41));
+      float rim = 1.0 - smoothstep(0.0, 1.25, abs(d));
+      vec3 surface = mix(face, vec3(1.0), smoothstep(-4.0, -1.0, d));
+      float inside = 1.0 - smoothstep(0.0, 1.0, d);
+      surface = mix(uTone, surface, inside * (1.0 - rim));
+      float alpha = mix(0.08 * (1.0 - smoothstep(0.0, 10.0, d)), 0.48, inside);
       float fogI = 1.0 - smoothstep(uFogNear, uFogFar, vDepth) * 0.8;
-      gl_FragColor = vec4(hue, clamp(m * 0.16, 0.0, 0.14) * edgeI * mix(0.05, 1.0, uLayer) * fogI);
+      gl_FragColor = vec4(surface, max(alpha, rim * 0.54) * sqrt(max(uLayer, 0.0)) * fogI);
       return;
     }
     float l = dot(c, vec3(0.3, 0.59, 0.11));
@@ -263,13 +273,19 @@ export class Plates {
 
     // 最近节点用网格查：几千个节点时逐个比会卡住构建
     const CELL = 6 * sp
-    const grid = new Map<string, number[]>()
-    p.nodes.forEach((nd, k) => {
-      const key = `${Math.floor(nd.x / CELL)},${Math.floor(nd.z / CELL)}`
-      const list = grid.get(key)
-      if (list) list.push(k)
-      else grid.set(key, [k])
-    })
+    const grid = new Map<number, Map<number, PlateInput['nodes']>>()
+    for (const nd of p.nodes) {
+      const cx = Math.floor(nd.x / CELL)
+      const cz = Math.floor(nd.z / CELL)
+      let column = grid.get(cx)
+      if (!column) {
+        column = new Map()
+        grid.set(cx, column)
+      }
+      const list = column.get(cz)
+      if (list) list.push(nd)
+      else column.set(cz, [nd])
+    }
     const sigma = 3.3 * sp
     const pos: number[] = []
     const dat: number[] = []
@@ -285,12 +301,16 @@ export class Plates {
         const cx = Math.floor(x / CELL)
         const cz = Math.floor(z / CELL)
         for (let gx = cx - 1; gx <= cx + 1; gx++) {
+          const column = grid.get(gx)
+          if (!column) continue
           for (let gz = cz - 1; gz <= cz + 1; gz++) {
-            const list = grid.get(`${gx},${gz}`)
+            const list = column.get(gz)
             if (!list) continue
-            for (const k of list) {
-              const nd = p.nodes[k]
-              const d = Math.hypot(nd.x - x, nd.z - z)
+            for (const nd of list) {
+              const dx = nd.x - x, dz = nd.z - z
+              // 单轴距离已不可能更近的点不用算斜边，保留等距时原来的先后顺序。
+              if (Math.abs(dx) >= best || Math.abs(dz) >= best) continue
+              const d = Math.hypot(dx, dz)
               if (d < best) {
                 best = d
                 bestG = nd.group
@@ -336,7 +356,9 @@ export class Plates {
     dots.renderOrder = -1
     root.add(dots)
 
-    const wash = p.nodes.length > 0 ? this.buildWash(p, input) : null
+    // 亮色的盘沿不依赖分组。暗色没有着色节点时跳过全黑贴图。
+    const colored = p.nodes.some((n) => n.group >= 0)
+    const wash = light || colored ? this.buildWash(p, input, colored ? 512 : 1) : null
     if (wash) root.add(wash.mesh)
 
     // 层名：平铺在盘的前左侧，顺着弧排
@@ -348,6 +370,8 @@ export class Plates {
     const thc = Math.PI * 0.64
     const strip = arcStrip(r0, r0 + h, thc + span / 2, thc - span / 2, 48)
     const engraveMat = new MeshBasicMaterial({ map: texture, color: this.theme.plate.caption, transparent: true, opacity: 0.5, depthWrite: false, blending, side: DoubleSide })
+    // 文字在单层平面上，正反面不会互相遮挡。双面一次绘制，层名和领域名共用同一程序。
+    engraveMat.forceSinglePass = true
     const engraving = new Mesh(strip, engraveMat)
     root.add(engraving)
 
@@ -361,7 +385,8 @@ export class Plates {
         this.textures.push(t.texture)
         const hh = 1.55 * sp
         const mat = new MeshBasicMaterial({ map: t.texture, color, transparent: true, opacity: 0.3, depthWrite: false, blending, side: DoubleSide })
-        const plane = new Mesh(new PlaneGeometry(hh * t.aspect, hh), mat)
+        mat.forceSinglePass = true
+        const plane = new Mesh(new PlaneGeometry(hh * t.aspect, hh).deleteAttribute('normal'), mat)
         plane.rotation.x = -Math.PI / 2
         const yaw = new Object3D()
         const rr = R * 0.9
@@ -375,10 +400,9 @@ export class Plates {
   }
 
   /** 领域底色：每个节点一团很宽的柔光，按领域着色，叠加着画进一张贴图 */
-  private buildWash(p: PlateInput, input: PlatesInput): { mesh: Mesh; mat: ShaderMaterial } {
-    const S = 512
+  private buildWash(p: PlateInput, input: PlatesInput, S: number): { mesh: Mesh; mat: ShaderMaterial } {
     // 贴图比盘大出一圈：光团的边缘落在贴图里面
-    const half = p.radius * 1.45
+    const half = p.radius * WASH_SCALE
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = S
     const ctx = canvas.getContext('2d')!
@@ -389,20 +413,21 @@ export class Plates {
     // 光团的大小不跟盘面放大：节点多了盘面也大了，单位面积上的节点数差不多。再按实际密度把浓度校一下
     const density = p.nodes.length / (Math.PI * p.radius * p.radius)
     const alpha = 0.11 * Math.min(1.2, Math.max(0.18, 0.0155 / Math.max(density, 1e-6)))
+    const palette = new Map<number, string[]>()
     for (const n of p.nodes) {
       if (n.group < 0) continue
-      const hex = new Color(input.groups[n.group]?.color ?? p.tone).getHexString()
-      const rgba = (a: number) => `rgba(${parseInt(hex.slice(0, 2), 16)},${parseInt(hex.slice(2, 4), 16)},${parseInt(hex.slice(4, 6), 16)},${a})`
+      let stops = palette.get(n.group)
+      if (!stops) {
+        const hex = new Color(input.groups[n.group]?.color ?? p.tone).getHex()
+        stops = [1, 0.66, 0.26, 0.06, 0].map((a) => `rgba(${hex >> 16},${(hex >> 8) & 255},${hex & 255},${a * alpha})`)
+        palette.set(n.group, stops)
+      }
       const px = toPx(n.x)
       const py = toPx(n.z)
       const rr = ((11 * (0.8 + 0.5 * n.weight)) / (2 * half)) * S
       const grad = ctx.createRadialGradient(px, py, 0, px, py, rr)
       // 近似高斯的几级
-      grad.addColorStop(0, rgba(alpha))
-      grad.addColorStop(0.25, rgba(alpha * 0.66))
-      grad.addColorStop(0.5, rgba(alpha * 0.26))
-      grad.addColorStop(0.75, rgba(alpha * 0.06))
-      grad.addColorStop(1, rgba(0))
+      for (let i = 0; i < stops.length; i++) grad.addColorStop(i / 4, stops[i])
       ctx.fillStyle = grad
       ctx.fillRect(px - rr, py - rr, rr * 2, rr * 2)
     }
@@ -415,6 +440,8 @@ export class Plates {
     const mat = new ShaderMaterial({
       uniforms: {
         uMap: { value: texture },
+        uTone: { value: new Color(p.tone) },
+        uPaper: this.ink.uPaper,
         uNeutralColor: { value: new Color(this.theme.plate.neutral) },
         uNeutral: { value: 0 },
         uLayer: { value: 1 },
@@ -454,6 +481,7 @@ export class Plates {
   }
 
   update(looks: Looks, camera: Camera) {
+    let fading = false
     const neutral = looks.neutral
     const grey = this.grey
     // 平铺的领域名统一朝镜头的前方转：斜看时正着读，俯视时都朝上
@@ -469,7 +497,10 @@ export class Plates {
       p.root.visible = here > 0.005
       const lay = (looks.layers[p.index] ?? 1) * here
       // 点阵的亮度缓一缓再跟上，不闪
-      p.ground += ((looks.ground ?? 1) - p.ground) * 0.12
+      const target = looks.ground ?? 1
+      p.ground += (target - p.ground) * 0.12
+      if (Math.abs(target - p.ground) < 0.001) p.ground = target
+      else fading = true
       u.uLayer.value = looks.layers[p.index] ?? 1
       u.uGround.value = p.ground * here
       const emph = u.uGroupEmph.value as number[]
@@ -503,6 +534,7 @@ export class Plates {
         n.mat.color.copy(n.color).lerp(grey, neutral)
       }
     }
+    return fading
   }
 
   /** 缓存里有几份盘面（测试用） */

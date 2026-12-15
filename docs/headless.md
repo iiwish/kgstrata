@@ -29,8 +29,8 @@ npm install kgstrata
 | `DEFAULT_NODE_STYLES` | Built-in `type` → shape table. |
 | `layoutStrata(resolved, { radius?, anchor? })` | Deterministic layout: `StrataLayout`. Same input, same output. |
 | `layoutToJSON(layout)`, `layoutFromJSON(json)` | Store a `StrataLayout` as JSON (its two `Map`s become arrays) and read it back. |
-| `checkLayout(resolved, layout, locale?)` | Whether a layout can be used for this graph: `null`, or a `layout-incomplete` issue. |
-| `isFatal(issue)` | `true` for an issue that makes the whole input unusable (wrong `version`). |
+| `checkLayout(resolved, layout, locale?, overrides?, anchor?)` | Whether a layout fits this graph and the optional anchor layer id: `null`, or a `layout-incomplete` issue. |
+| `isFatal(issue)` | `true` for an issue that makes the whole input unusable (`version` or `invalid-shape`). |
 | `placeChildren(layout, resolved)` | Adds expanded children around their parents to a collapsed layout without moving anything else. |
 | `unionData(a, b)` | Union of two `Resolved` graphs (used for version comparison). |
 | `stageOf({ radii, mix, secondaryScale?, spread? })` | Per-layer scale, brightness and height for a hero weighting. |
@@ -45,9 +45,9 @@ npm install kgstrata
 ```ts
 // check-model.ts — run with tsx, or directly with a Node version that strips TypeScript types
 import { readFileSync } from 'node:fs'
-import { validate, type StrataData } from 'kgstrata/headless'
+import { validate } from 'kgstrata/headless'
 
-const data = JSON.parse(readFileSync('model.json', 'utf8')) as StrataData
+const data: unknown = JSON.parse(readFileSync('model.json', 'utf8'))
 const issues = validate(data)
 for (const i of issues) console.log(`${i.level}\t${i.code}\t${i.id ?? ''}\t${i.message}`)
 process.exit(issues.some((i) => i.level === 'error') ? 1 : 0)
@@ -99,7 +99,10 @@ const strata = new Strata(host, { anchor: 'onto', layout: () => cached })
 strata.setData(data) // [] when the cached layout covers every node
 ```
 
-The provider is called for the collapsed graph (and, with the diff plugin, for the union of two versions; return `null` there to let the engine compute it). If the layout misses a node or does not match the layers, `setData` returns a `layout-incomplete` warning and computes the layout itself. Expanded children are added on top with `placeChildren`. `layoutFromJSON` throws a `TypeError` when the JSON is not a layout written by `layoutToJSON` (format 1).
+The provider is called for the collapsed graph (and, with the diff plugin, for the union of two versions; return `null` there to let the engine compute it). Expanded children are added on top with `placeChildren`.
+
+- **Reading the cache:** `layoutFromJSON` throws `TypeError` for invalid format 1 data. Coordinates must be finite, radii finite and positive, and the anchor a valid layer index (`-1` only without layers). Duplicate node or mapping keys, invalid indexes, geometry and mapping classes are rejected. Treat a read error as a cache miss before constructing the provider.
+- **Using the cache:** `checkLayout` also checks node coverage, layer positions, group indexes and the requested anchor. An incompatible result from the provider makes `setData` return a `layout-incomplete` warning and compute a fresh layout. This is not a graph fingerprint: key the cache by data version and layout options, including changes in mapping weights.
 
 Verified in Node 24: the two-layer snippet below runs from the built package and prints a one-to-one block.
 
@@ -175,7 +178,7 @@ const orphans = audit.joins.filter((j) => j.coverage === 'unused')
 The rules:
 
 - **Walkable.** An upper relation A–B is `joined` when some lower node A maps onto and some lower node B maps onto are connected by at most `maxHops` joins (default 3). Both on the same node is 0 joins. Joins are relations of the lower layer whose `type` is in `joinTypes` (default `['fk']`), in either direction. `unreachable`: both ends are mapped, no path is short enough. `unmapped`: an end maps onto nothing.
-- **Only the shortest paths.** `paths` holds the paths with the fewest joins, at most `maxPaths` (default 3), heaviest mappings first (the weight is the mapping weight at each end). Longer paths are not added to fill up: once a short one exists, longer ones are mostly detours.
+- **Only the shortest paths.** `paths` holds the paths with the fewest joins, at most `maxPaths` (3 if omitted or non-finite). The sum of the two endpoint mapping weights ranks them, heaviest first. Ties are broken by the sequence of node ids, then by the sequence of join ids. Longer paths are not added to fill up: once a short one exists, longer ones are mostly detours.
 - **No unmapped bridges.** A path does not pass through a lower node that nothing above maps onto (a dimension table, a staging table): such tables join unrelated tables and would hide gaps. `throughUnmapped: true` allows it.
 - **Join coverage**, for each join: `direct` when nodes mapped onto its two ends are related above (`direct` lists those relations); `via-path` when it is only walked by a reported path (`usedBy`); `unused` otherwise.
 - `unmappedUpper` / `unmappedLower`: nodes with no mapping between the two layers.

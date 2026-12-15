@@ -6,8 +6,9 @@ import { composeFrame, spotlightOf } from '../pipeline.js'
 import { ViewRegistry, type FrameInfo, type ModeHandle, type StrataChange, type StrataContext, type StrataMode, type StrataOverlay, type StrataPlugin } from '../plugin.js'
 import { normalize } from '../resolve.js'
 import type { Looks, StrataData } from '../types.js'
-import { currentOf, emit, hiddenOf, indexOf, layerIndex, type Active, type Core } from './core.js'
+import { currentOf, emit, hiddenOf, indexOf, layerIndex, on, type Active, type Core } from './core.js'
 import { layoutOf, normalizeOptions, rebuildModel } from './expansion.js'
+import { clearExploration } from './explore.js'
 import { carryOver, yieldHero } from './hero.js'
 import { arrange, layerInfos } from './layers.js'
 import { fitPoints, nodePoints, releaseCamera } from './shots.js'
@@ -29,7 +30,7 @@ const hook = <T>(set: Set<T>, cb: T) => {
 export class PluginHost {
   private plugins = new Map<string, unknown>()
   private overlays: StrataOverlay[] = []
-  private frameHooks = new Set<(frame: FrameInfo) => void>()
+  private frameHooks = new Map<(frame: FrameInfo) => void, () => boolean>()
   private changeHooks = new Set<(change: StrataChange) => void>()
   private expandHooks = new Set<() => boolean | void>()
   private disposeHooks = new Set<() => void>()
@@ -75,6 +76,7 @@ export class PluginHost {
     const c = this.c
     // 销毁以后：不接管，回执一直是不在接管
     if (c.disposed) return { active: false, release: () => {} }
+    clearExploration(c)
     const prev = c.active
     const entry: Active = { mode, owner }
     c.active = entry
@@ -89,6 +91,7 @@ export class PluginHost {
     if (focused) emit(c, 'focus', null)
     emit(c, 'hover', null)
     c.overlay = false
+    if (c.framing === 'top') c.framing = 'manual'
     if (c.hero.mix && c.model) {
       const ids = (m: typeof c.model) => m.data.layers.map((l) => l.id)
       c.hero = carryOver(c.hero, ids(c.model), ids(mode.model), mode.model.layout.anchor, hiddenOf(c))
@@ -132,13 +135,21 @@ export class PluginHost {
     emit(c, 'layers', layerInfos(c))
   }
 
+  /** 旧插件默认连续画。没有模型时只跑主动要求帧的钩子。 */
+  needsFrame() {
+    for (const wants of this.frameHooks.values()) if (wants()) return true
+    const c = this.c
+    if (c.active) return c.active.mode.needsFrame?.() ?? true
+    return !!c.model && this.overlays.some((o) => o.needsFrame?.() ?? true)
+  }
+
   /** 一帧：先给插件的帧钩子，再走管线。返回这一帧的样子；没东西可画（或者钩子里销毁了引擎）是 null */
   frame(dt: number): Looks | null {
     const c = this.c
     const frame = this.frameInfo
     frame.time = c.time
     frame.dt = dt
-    for (const cb of this.frameHooks) cb(frame)
+    for (const cb of this.frameHooks.keys()) cb(frame)
     if (c.disposed) return null
     const active = c.active
     return composeFrame(
@@ -158,7 +169,18 @@ export class PluginHost {
         const m = currentOf(c)
         if (!m) return
         const nodes = (c.active?.mode.base ?? m.base).nodes
-        c.state.bridgeIn = c.hidden.fade(looks, m.data.layers, (i) => nodes[i].layer, nodes.length, dt)
+        const bridge = c.hidden.fade(looks, m.data.layers, (i) => nodes[i].layer, nodes.length, dt)
+        // 只看分层子图时省去空盘，不改全景的图层可见性、淡出进度或扩展范围。
+        const plates = c.subgraph?.plates
+        if (plates && !active && !c.state.spot) {
+          for (let i = 0; i < plates.presence.length; i++) {
+            plates.presence[i] = plates.occupied.has(i) ? c.hidden.presence[i] : 0
+          }
+          looks.presence = plates.presence
+        }
+        // 穿透线在下一帧样式里才读到最终值。
+        if (bridge !== (c.state.bridgeIn ?? 0) || c.hidden.presence.some((p) => p > 0 && p < 1)) c.invalidate()
+        c.state.bridgeIn = bridge
       },
       !active,
     )
@@ -219,17 +241,26 @@ export class PluginHost {
       rebuild: () => this.restore(true),
       overlay: (layer) => {
         this.overlays.push(layer)
+        c.invalidate()
         return () => {
           const k = this.overlays.indexOf(layer)
-          if (k >= 0) this.overlays.splice(k, 1)
+          if (k >= 0) {
+            this.overlays.splice(k, 1)
+            c.invalidate()
+          }
         }
       },
-      onFrame: (cb) => hook(this.frameHooks, cb),
+      invalidate: c.invalidate,
+      onFrame: (cb, wants = () => true) => {
+        this.frameHooks.set(cb, wants)
+        c.invalidate()
+        return () => void this.frameHooks.delete(cb)
+      },
       onChange: (cb) => hook(this.changeHooks, cb),
       onExpand: (cb) => hook(this.expandHooks, cb),
       onDispose: (cb) => hook(this.disposeHooks, cb),
       registerView: (key, slot) => this.views.register(key, slot),
-      on: (event, cb) => c.events.on(event, cb),
+      on: (event, cb, opts) => on(c, event, cb, opts),
       followTo: (layer, refit = 'none') => {
         const i = layerIndex(c, layer)
         if (i >= 0) a.followTo(i, refit)
