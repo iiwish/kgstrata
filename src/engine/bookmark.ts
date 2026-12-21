@@ -89,11 +89,11 @@ export function preparePath(c: Core, saved: PathBookmark) {
   const keys = result.paths.map(path => JSON.stringify(trace(path)))
   const indices = saved.paths.map(path => keys.indexOf(JSON.stringify(path)))
   if (indices.includes(-1) || new Set(indices).size !== indices.length) return null
-  if (indices.length === 1) return { result, routes, index: indices[0], compare: false }
+  if (indices.length === 1) return { model: m, result, routes, index: indices[0], compare: false }
   // 保留对比时的路径顺序，避免同长路线换序导致颜色、编号互换。
   if (indices.length !== routes.length) return null
   return {
-    result: { ...result, paths: indices.map(i => result.paths[i]) },
+    model: m, result: { ...result, paths: indices.map(i => result.paths[i]) },
     routes: indices.map(i => routes[i]), index: saved.active, compare: true,
   }
 }

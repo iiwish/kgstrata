@@ -27,7 +27,7 @@ import { hoverAt, nodeInfo, pickWithOverlap, Pointer } from './pointer.js'
 import { FrameLoop } from './loop.js'
 import { camera, rememberCamera, worldPoints } from './shots.js'
 import { locatePath, searchNodes, type NodeMatch, type NodeSearchOptions } from './search.js'
-import { editSubgraph, saveSubgraph, startSubgraph, updateSubgraph, validSubgraph, type Subgraph, type SubgraphBookmark, type SubgraphEdit, type SubgraphImageOptions } from './subgraph.js'
+import { editSubgraph, saveSubgraph, startSubgraph, updateSubgraph, prepareSubgraph, type Subgraph, type SubgraphBookmark, type SubgraphEdit, type SubgraphImageOptions } from './subgraph.js'
 import { beginNodeDrag } from './subgraph-drag.js'
 import type { HeroInfo, Inset, LayerInfo, LayoutInfo, PointerPosition, SelectSource, ShotName, ShotOptions, StrataOptions, StrataView } from './types.js'
 import { applyView, colorByOf, focusOf, groupOf, readView, selectedOf, viewTargetOf, type ViewTarget } from './view.js'
@@ -441,9 +441,10 @@ export class Strata {
     this.changeExpansion(ids, false)
   }
 
-  private changeExpansion(ids: Iterable<string>, subgraphEdit: boolean) {
+  private changeExpansion(ids: Iterable<string>, subgraphEdit: boolean, prepared?: NonNullable<Core['model']>) {
     const c = this.core
     if (c.disposed || !c.expansion.set(ids) || !c.expansion.normal) return
+    const previous = c.model, expanded = c.expansion.ids
     if (!subgraphEdit) clearExploration(c)
     emit(c, 'expanded', this.expanded)
     // 插件可以接手这次展开（看变化时两版按新的展开状态重新比一遍），这时全景不重建
@@ -451,7 +452,9 @@ export class Strata {
       c.stale = true
       return
     }
-    this.keepSelected(() => rebuildModel(c), subgraphEdit)
+    // 事件回调可能同步换图或换主题，此时不能再使用校验阶段的模型。
+    const reuse = previous === c.model && expanded === c.expansion.ids
+    this.keepSelected(() => rebuildModel(c, reuse ? prepared : undefined), subgraphEdit)
     if (!c.model) return
     this.renderer.setBase(c.model.renderer)
     c.state.hover = -1
@@ -736,7 +739,7 @@ export class Strata {
     const c = this.core
     const prepared = preparePath(c, value)
     if (!prepared) return null
-    this.setView({ selected: value.source, expanded: value.expanded, hidden: value.hidden, focus: null })
+    this.restoreProjection(value, prepared.model, { selected: value.source, focus: null })
     const { result, routes, index, compare } = prepared
     c.exploration = { result, routes, restore: rememberCamera(c) }
     return selectPath(c, index, { compare })
@@ -781,11 +784,19 @@ export class Strata {
     return this.pending || !this.subgraph?.nodes.length ? null : explorationImage(this.core, undefined, options)
   }
 
+  private restoreProjection(saved: PathBookmark | SubgraphBookmark, model: NonNullable<Core['model']>, view: Partial<StrataView> = {}) {
+    const previous = this.core.model
+    clearExploration(this.core)
+    this.changeExpansion(saved.expanded, false, previous === this.core.model ? model : undefined)
+    applyView({ ...view, hidden: saved.hidden }, this.viewTarget)
+  }
+
   /** Restores an isolated subgraph. Invalid or stale bookmarks leave the current view intact. */
   restoreSubgraph(value: unknown): Subgraph | null {
-    if (this.pending || !validSubgraph(this.core, value)) return null
-    this.setView({ hidden: value.hidden, expanded: value.expanded })
-    return startSubgraph(this.core, [], value)
+    const prepared = !this.pending && prepareSubgraph(this.core, value)
+    if (!prepared) return null
+    this.restoreProjection(prepared.value, prepared.model)
+    return startSubgraph(this.core, [], prepared.value)
   }
 
   /** Leaves local exploration and restores the camera without changing the selection. */

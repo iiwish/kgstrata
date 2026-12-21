@@ -146,16 +146,17 @@ export function mountStrata(
 // ─── 选项同步 ────────────────────────────────────────────────────────────────
 
 /** The `options` `<StrataCanvas>` applies to the live instance when they change by value; the others are read once at creation. */
-export const SYNCED_OPTIONS = ['locale', 'messages', 'theme', 'labels', 'colorBy'] as const satisfies readonly (keyof StrataOptions)[]
+export const SYNCED_OPTIONS = ['locale', 'messages', 'theme', 'labels', 'colorBy', 'idleRotate'] as const satisfies readonly (keyof StrataOptions)[]
 
 /**
  * Calls the setter of each synced option whose value differs between `prev` and `next` (by content, not by reference,
  * so an inline object literal does not re-apply on every render). A removed option goes back to its default:
- * `setTheme({})`, `setLabels({})`, `setColorBy({})`, `setLocale('en', {})`. Returns the names applied.
+ * `setTheme({})`, `setLabels({})`, `setColorBy({})`, `setIdleRotate(true)`, `setLocale('en', {})`. Returns the names applied.
  */
-export function syncOptions(strata: Pick<Strata, 'setLocale' | 'setTheme' | 'setLabels' | 'setColorBy'>, prev: StrataOptions, next: StrataOptions): string[] {
+export function syncOptions(strata: Pick<Strata, 'setLocale' | 'setTheme' | 'setLabels' | 'setColorBy' | 'setIdleRotate'>, prev: StrataOptions, next: StrataOptions): string[] {
   const changed = (k: (typeof SYNCED_OPTIONS)[number]) => !sameValue(prev[k], next[k])
   const done: string[] = []
+  if (changed('idleRotate')) (strata.setIdleRotate(next.idleRotate ?? true), done.push('idleRotate'))
   if (changed('theme')) (strata.setTheme(next.theme ?? {}), done.push('theme'))
   if (changed('labels')) (strata.setLabels(next.labels ?? {}), done.push('labels'))
   if (changed('colorBy')) (strata.setColorBy(next.colorBy ?? {}), done.push('colorBy'))
@@ -177,6 +178,10 @@ export interface StrataEventProps {
   onFocus?: (layer: string | null) => void
   onHero?: (hero: HeroInfo) => void
   onLayers?: (layers: LayerInfo[]) => void
+  onColorBy?: (value: StrataEvents['colorBy']) => void
+  onExplore?: (value: StrataEvents['explore']) => void
+  onSubgraph?: (value: StrataEvents['subgraph']) => void
+  onOverlap?: (value: StrataEvents['overlap']) => void
   onExpanded?: (ids: string[]) => void
   onContextLost?: () => void
   onContextRestored?: () => void
@@ -192,6 +197,10 @@ export const EVENT_PROPS = {
   onFocus: 'focus',
   onHero: 'hero',
   onLayers: 'layers',
+  onColorBy: 'colorBy',
+  onExplore: 'explore',
+  onSubgraph: 'subgraph',
+  onOverlap: 'overlap',
   onExpanded: 'expanded',
   onContextLost: 'contextlost',
   onContextRestored: 'contextrestored',

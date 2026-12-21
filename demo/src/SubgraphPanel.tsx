@@ -14,10 +14,11 @@ interface Props {
 type Item = { name: string; snapshot: SubgraphBookmark }
 const LIMIT = 30
 
-function read(key: string): Item[] {
+function read(key: string) {
   const data: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
   if (!Array.isArray(data)) throw new Error('Invalid subgraph library')
-  return data.filter(item => typeof item?.name === 'string' && item.name.trim() && isSubgraphBookmark(item.snapshot))
+  const items: Item[] = data.filter(item => typeof item?.name === 'string' && item.name.trim() && isSubgraphBookmark(item.snapshot))
+  return { data, items }
 }
 
 function Tool({ icon: Icon, name, run, disabled, pressed }: { icon: LucideIcon; name: string; run(): void; disabled?: boolean; pressed?: boolean }) {
@@ -185,8 +186,8 @@ function Groups({ engine, graph: q, zh, close }: Props & { close(): void }) {
       if (editingGroup) apply(q.groups.map(g => g === editingGroup ? group : g))
       else move(group)
     }}>
-      <input autoFocus aria-label={label} placeholder={label} value={name} maxLength={16} onChange={e => setName(e.target.value)} />
-      <input aria-label={detail} placeholder={detail} value={note} maxLength={36} onChange={e => setNote(e.target.value)} />
+      <input autoFocus aria-label={label} placeholder={label} value={name} maxLength={32} onChange={e => setName(e.target.value)} />
+      <input aria-label={detail} placeholder={detail} value={note} maxLength={80} onChange={e => setNote(e.target.value)} />
       <div className="sg-line sg-swatches" role="group" aria-label={zh ? '分组颜色' : 'Group colour'}>
         {colors.map((c, i) => {
           const title = (zh ? '颜色 ' : 'Colour ') + (i + 1)
@@ -225,10 +226,16 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
   const [name, setName] = useState('')
   const [remove, setRemove] = useState<Item | null>(null)
   const [error, setError] = useState('')
-  const unavailable = zh ? '无法读写本地子图，请检查浏览器存储。' : 'Cannot access local subgraphs. Check browser storage.'
+  const [mixed, setMixed] = useState(false)
+  const unavailable = zh ? '无法读写本地子图，请检查存储格式或可用空间。' : 'Cannot access local subgraphs. Check the storage format and available space.'
   useEffect(() => {
     const load = () => {
-      try { setItems(read(storageKey)) } catch { setError(unavailable) }
+      try {
+        const { data, items } = read(storageKey)
+        setItems(items)
+        setMixed(data.length !== items.length)
+        setError('')
+      } catch { setItems([]); setMixed(false); setError(unavailable) }
     }
     const sync = (e: StorageEvent) => { if (!e.key || e.key === storageKey) load() }
     load()
@@ -239,7 +246,8 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
   // 写入时重读，避免覆盖其他标签页中新建的子图。
   const write = (drop?: Item) => {
     try {
-      const current = read(storageKey)
+      const { data, items: current } = read(storageKey)
+      setMixed(data.length !== current.length)
       let next: Item[]
       if (drop) {
         next = current.filter(item => item.name !== drop.name || JSON.stringify(item.snapshot) !== JSON.stringify(drop.snapshot))
@@ -250,7 +258,9 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
         if (current.length >= LIMIT) return setError(zh ? '已保存 30 张子图，请先删除一张。' : 'Remove a saved graph first (limit: 30).')
         next = [{ name: name.trim(), snapshot }, ...current]
       }
-      localStorage.setItem(storageKey, JSON.stringify(next))
+      // 仅移除明确识别且被删除的记录，未知版本保留原位置。
+      const stored = drop ? data.filter(item => !current.includes(item) || next.includes(item)) : [next[0], ...data]
+      localStorage.setItem(storageKey, JSON.stringify(stored))
       setItems(next)
       setRemove(null)
       setError('')
@@ -270,6 +280,7 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
         onChange={e => { setName(e.target.value); setError('') }} />
       <button className="sg-primary" disabled={!name.trim()}><Save />{zh ? '保存' : 'Save'}</button>
     </form>}
+    {mixed && <div role="status">{zh ? '已保留并跳过损坏或版本不支持的子图。' : 'Damaged or unsupported subgraphs were skipped and kept in storage.'}</div>}
     {error && <div role="alert">{error}</div>}
     <div className="sg-list">
       {items.map(item => <div key={item.name} className="sg-line">

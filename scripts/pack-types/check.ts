@@ -85,7 +85,7 @@ export const noEmit = (ctx: StrataContext) => ctx.emit('hover', null)
 // React 入口：按包名解析，组件的 props 类型是全的；插件的接口按 plugins 的顺序交给 onReady
 import { createElement } from 'react'
 import 'kgstrata/react/styles.css'
-import { LayerList, NodeDetails, NodeLens, NodeSearch, StrataCanvas, usePathLibrary, useStrataState, type LayerListProps, type StrataCanvasProps, type StrataState } from 'kgstrata/react'
+import { LayerList, NodeDetails, NodeLens, NodeSearch, StrataCanvas, usePathLibrary, useStrataState, type LayerListProps, type NodeLensProps, type NodeSearchProps, type StrataCanvasProps, type StrataState } from 'kgstrata/react'
 import { PathList, type PathItem } from 'kgstrata/react/path'
 import { DiffPanel, changesByLayer } from 'kgstrata/react/diff'
 import { AuditPanel, auditItems, type AuditItem } from 'kgstrata/react/audit'
@@ -94,8 +94,8 @@ import { AuditPanel, auditItems, type AuditItem } from 'kgstrata/react/audit'
 export const noRenderer = (s: Strata) => s.renderer
 
 declare const data: StrataData
-export const lens = createElement(NodeLens, { locale: 'zh-CN' })
-export const search = createElement(NodeSearch, { locale: 'en' })
+export const lens = createElement(NodeLens, { locale: 'zh-CN' } satisfies NodeLensProps)
+export const search = createElement(NodeSearch, { locale: 'en' } satisfies NodeSearchProps)
 export const details = createElement(NodeDetails, { locale: 'zh-CN' })
 export function useSavedPaths(s: Strata) {
   const { actions, library } = usePathLibrary(s, { storageKey: 'test', shareUrl: '/graph' })
@@ -150,6 +150,11 @@ export const canvas = createElement(StrataCanvas<typeof plugins>, {
     void d.active
     void s.layers
   },
+  options: { idleRotate: false },
+  onColorBy: (groups) => void groups,
+  onExplore: (scope) => void scope?.source,
+  onSubgraph: (graph) => void graph?.nodes,
+  onOverlap: (info) => void info?.candidates,
   onExpanded: (ids: string[]) => void ids,
   children: createElement(LayerList, { counts: { onto: 1 } }),
 })

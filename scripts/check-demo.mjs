@@ -361,6 +361,15 @@ async function checkSubgraph() {
   await tap('保存子图')
   const name = panel.getByRole('textbox', { name: '子图名称' })
   await name.fill('  两位起点  ')
+  const libraryKey = 'kgstrata:subgraphs:v1:threekingdoms:3'
+  const stored = () => page.evaluate(key => localStorage.getItem(key), libraryKey)
+  const seed = value => page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [libraryKey, value])
+  await seed('{broken')
+  await tap('保存')
+  assert.match(await panel.getByRole('alert').innerText(), /存储/)
+  assert.equal(await stored(), '{broken')
+  const unknown = [{ name: '未来', snapshot: { version: 2, extra: ['untouched'] } }, null, { snapshot: {} }]
+  await seed(JSON.stringify(unknown))
   await page.evaluate(() => {
     const write = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
@@ -372,7 +381,10 @@ async function checkSubgraph() {
   await tap('保存')
   assert.match(await panel.getByRole('alert').innerText(), /存储/)
   assert.equal(await panel.locator('.sg-item').count(), 0)
+  assert.equal(await stored(), JSON.stringify(unknown))
   await tap('保存')
+  assert.match(await panel.getByRole('status').innerText(), /已保留/)
+  assert.deepEqual(JSON.parse(await stored()).slice(1), unknown)
   await panel.locator('[title="两位起点"]').waitFor()
   const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kgstrata:')))
   assert.deepEqual(keys, ['kgstrata:subgraphs:v1:threekingdoms:3'])
@@ -398,6 +410,7 @@ async function checkSubgraph() {
   await tap('删除 两位起点')
   await tap('确认删除')
   await panel.getByText('暂无已保存的子图').waitFor()
+  assert.deepEqual(JSON.parse(await stored()), unknown)
   await tap('返回探索')
   assert.deepEqual(await members(), snapshotRows)
   await page.getByRole('tab', { name: '全景' }).tap()

@@ -29,9 +29,9 @@ export interface StrataCanvasProps<P extends readonly StrataPlugin<unknown>[] = 
   /** The data to draw. `setData` runs again only when the reference changes: memoize it (`useMemo`), or every render re-lays out. */
   data: StrataData | null | undefined
   /**
-   * Read at creation (like `new Strata`). Afterwards `locale`, `messages`, `theme`, `labels` and `colorBy` follow the prop:
+   * Read at creation (like `new Strata`). Afterwards `locale`, `messages`, `theme`, `labels`, `colorBy` and `idleRotate` follow the prop:
    * when one changes by value (not by reference: inline literals are fine) its setter is called on the same instance
-   * (`setLocale`, `setTheme`, `setLabels`, `setColorBy`; a removed one goes back to its default). The others are read
+   * (`setLocale`, `setTheme`, `setLabels`, `setColorBy`, `setIdleRotate`; a removed one goes back to its default). The others are read
    * only once: change the `key` to recreate with them.
    */
   options?: StrataOptions

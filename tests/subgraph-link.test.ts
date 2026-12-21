@@ -18,6 +18,16 @@ describe('子图分享链接', () => {
     expect(base.hash).toBe('#kg-path=test')
   })
 
+  it('拒绝未知版本、非法成员和截断的 JSON，按片段长度检查边界', () => {
+    for (const value of [null, [], { ...saved, version: 2 }, { ...saved, selected: ['missing'] }, { ...saved, placement: {} }]) {
+      expect(readSubgraphLink(SUBGRAPH_PREFIX + encodeURIComponent(JSON.stringify(value)))).toBeNull()
+    }
+    expect(readSubgraphLink(SUBGRAPH_PREFIX + '%7B')).toBeNull()
+    const hash = (SUBGRAPH_PREFIX + encodeURIComponent(JSON.stringify(saved))).padEnd(16_384)
+    expect(readSubgraphLink(hash)).toEqual(saved)
+    expect(readSubgraphLink(hash + ' ')).toBeNull()
+  })
+
   it('拒绝损坏编码、其他类型和超长链接，不截断成残缺快照', () => {
     expect(readSubgraphLink(base.hash)).toBeNull()
     expect(readSubgraphLink(SUBGRAPH_PREFIX + '%broken')).toBeNull()

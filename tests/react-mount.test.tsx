@@ -3,6 +3,8 @@
 // 测创建和销毁成对、StrictMode 双挂载、options 按值同步到 setter、面板点击调到实例方法。
 // 只有这个文件用 happy-dom，其他测试还是 node 环境。
 
+import { SubgraphPanel } from '../demo/src/SubgraphPanel'
+import type { Subgraph } from '../src/engine/subgraph'
 import { StrictMode, act, createRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,6 +76,7 @@ function fakeStrata(options: StrataOptions) {
     setTheme: vi.fn(),
     setLabels: vi.fn(),
     setColorBy: vi.fn(),
+    setIdleRotate: vi.fn(),
     focusLayer: vi.fn(),
     setLayerVisible: vi.fn(),
   }
@@ -118,6 +121,49 @@ function typeIn(input: HTMLInputElement, value: string) {
   })
 }
 
+describe('子图本地存储', () => {
+  const key = 'test-subgraph-library'
+  const snapshot = { version: 1, nodes: ['a'], selected: [], roots: ['a'], excluded: [], hidden: [], expanded: [] }
+  const skipped = [null, { name: 'future', snapshot: { ...snapshot, version: 7 } }, { name: 'bad', snapshot: {} }]
+  const click = (label: string) => act(() => container.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!.click())
+  const save = () => act(() => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+  async function setup(raw: string) {
+    localStorage.setItem(key, raw)
+    const engine = { ...fakeStrata({}), theme: DARK, data: { layers: [], nodes: [{ id: 'a', label: 'A' }] }, saveSubgraph: () => snapshot }
+    const graph = { ...snapshot, groups: [], picking: true, placement: { pinned: [], mode: 'layered' } }
+    await render(<SubgraphPanel engine={engine as unknown as Strata} graph={graph as unknown as Subgraph}
+      storageKey={key} zh shareUrl="https://example.org" />)
+    click('保存子图')
+    typeIn(container.querySelector('input')!, 'new')
+  }
+  afterEach(() => localStorage.removeItem(key))
+
+  it('混合条目可读，配额异常后重试和删除均保留未知记录', async () => {
+    const raw = JSON.stringify([{ name: 'old', snapshot }, ...skipped])
+    await setup(raw)
+    expect(container.textContent).toContain('已保留')
+    expect(container.querySelectorAll('.sg-item')).toHaveLength(1)
+    vi.stubGlobal('localStorage', {
+      getItem: localStorage.getItem.bind(localStorage),
+      setItem() { throw new DOMException('Full', 'QuotaExceededError') },
+    })
+    try { save() } finally { vi.unstubAllGlobals() }
+    expect(localStorage.getItem(key)).toBe(raw)
+    expect(container.querySelector('[role=alert]')).toBeTruthy()
+    save()
+    click('删除 old')
+    act(() => container.querySelector<HTMLButtonElement>('.sg-delete')!.click())
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([{ name: 'new', snapshot }, ...skipped])
+  })
+
+  it('损坏 JSON 拒绝覆盖', async () => {
+    await setup('{broken')
+    save()
+    expect(container.querySelector('[role=alert]')).toBeTruthy()
+    expect(localStorage.getItem(key)).toBe('{broken')
+  })
+})
+
 describe('路径收藏工具', () => {
   const storageKey = 'kgstrata-test-bookmarks'
   const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click())
@@ -158,6 +204,33 @@ describe('路径收藏工具', () => {
     expect(localStorage.getItem(storageKey)).toBe('[]')
     expect(container.querySelector(toggle)?.getAttribute('aria-pressed')).toBe('false')
     expect(container.textContent).toContain('暂无收藏路径')
+  })
+
+  it('混合收藏只显示有效路径，取消和重新收藏保留其余条目', async () => {
+    const skipped = [{ ...saved, version: 2 }, null, { version: 1 }]
+    localStorage.setItem(storageKey, JSON.stringify([saved, ...skipped]))
+    await setup()
+    click('.kgs-saved-toggle')
+    expect(container.querySelectorAll('.kgs-saved-row')).toHaveLength(1)
+    expect(container.textContent).toContain('已保留')
+    click('.kgs-saved-row button:last-child')
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(skipped)
+    click('.kgs-path-actions button:first-child')
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual([saved, ...skipped])
+  })
+
+  it('取消收藏遇到配额异常时保留混合数组和收藏状态', async () => {
+    const raw = JSON.stringify([{ version: 2 }, saved, null])
+    localStorage.setItem(storageKey, raw)
+    await setup()
+    vi.stubGlobal('localStorage', {
+      getItem: localStorage.getItem.bind(localStorage),
+      setItem() { throw new DOMException('Full', 'QuotaExceededError') },
+    })
+    try { click('.kgs-path-actions button:first-child') } finally { vi.unstubAllGlobals() }
+    expect(localStorage.getItem(storageKey)).toBe(raw)
+    expect(container.textContent).toContain('空间不足')
+    expect(container.querySelector('.kgs-path-actions button')?.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('损坏的存储不被覆盖，无法写入时不会显示收藏成功', async () => {
@@ -599,6 +672,25 @@ describe('<StrataCanvas> 挂载和卸载', () => {
 })
 
 describe('<StrataCanvas> options 跟着属性走', () => {
+  it('同步闲置旋转与四个事件，移除选项恢复默认且不重建', async () => {
+    const onColorBy = vi.fn(), onExplore = vi.fn(), onSubgraph = vi.fn(), onOverlap = vi.fn()
+    const view = (idleRotate?: boolean) => render(<StrataCanvas data={DATA} create={create}
+      options={{ idleRotate }} {...{ onColorBy, onExplore, onSubgraph, onOverlap }} />)
+    await view()
+    await view(false)
+    await view(false)
+    await view()
+    expect(made).toHaveLength(1)
+    const [s] = made
+    expect(s.setIdleRotate.mock.calls).toEqual([[false], [true]])
+    s.events.emit('colorBy', { table: 'domain' })
+    expect(onColorBy).toHaveBeenCalledWith({ table: 'domain' })
+    for (const [event, handler] of [['explore', onExplore], ['subgraph', onSubgraph], ['overlap', onOverlap]] as const) {
+      s.events.emit(event, null)
+      expect(handler).toHaveBeenCalledWith(null)
+    }
+  })
+
   it('内联字面量内容没变：不调 setter；变了的那一项调对应的 setter，不重建', async () => {
     const view = (options: StrataOptions) => render(<StrataCanvas data={DATA} options={options} create={create} />)
     await view({ locale: 'en', theme: { accent: '#ff0000' }, labels: { mode: 'auto' }, colorBy: { table: 'status' }, hero: 'onto' })
@@ -643,7 +735,7 @@ describe('<StrataCanvas> options 跟着属性走', () => {
 
 describe('syncOptions', () => {
   it('同步的是这几项', () => {
-    expect(SYNCED_OPTIONS).toEqual(['locale', 'messages', 'theme', 'labels', 'colorBy'])
+    expect(SYNCED_OPTIONS).toEqual(['locale', 'messages', 'theme', 'labels', 'colorBy', 'idleRotate'])
   })
 
   it('只换文案覆盖：按现在的语言 setLocale 并给新覆盖；覆盖去掉了给 {}', () => {

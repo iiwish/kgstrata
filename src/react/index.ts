@@ -22,6 +22,8 @@ export {
   type LayerListProps,
   type NodeTipProps,
   type PanelProps,
+  type PanelProps as NodeLensProps,
+  type PanelProps as NodeSearchProps,
   type SpreadSliderProps,
 } from './panels.js'
 // 不碰 DOM 的底层：自己写组件、或者不用 <StrataCanvas> 时用

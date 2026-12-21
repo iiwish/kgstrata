@@ -90,7 +90,7 @@ function validGroups(groups: readonly SubgraphGroup[], members: Set<string>) {
   const colors = new Set<number>(), names = new Set<string>(), assigned = new Set<string>()
   const text = (s: string, max: number) => typeof s === 'string' && s.length <= max && s.trim() === s && !!s && !/[\x00-\x1f\x7f]/.test(s)
   for (const g of groups) {
-    if (!g || !text(g.name, 16) || names.has(g.name) || (g.note !== undefined && !text(g.note, 36))
+    if (!g || !text(g.name, 32) || names.has(g.name) || (g.note !== undefined && !text(g.note, 80))
       || !Number.isInteger(g.color) || g.color < 0 || g.color >= slots || colors.has(g.color)
       || !Array.isArray(g.nodes) || !g.nodes.length) return false
     names.add(g.name)
@@ -133,11 +133,11 @@ function visible(m: Model, hidden: Set<number>, id: string) {
   return i !== undefined && !hidden.has(m.base.nodes[i].layer)
 }
 
-export function validSubgraph(c: Core, value: unknown): value is SubgraphBookmark {
-  if (!isSubgraphBookmark(value)) return false
+export function prepareSubgraph(c: Core, value: unknown) {
+  if (!isSubgraphBookmark(value)) return null
   const projection = projectBookmark(c, value)
-  return !!projection && [value.nodes, value.excluded].every(ids =>
-    ids.every(id => visible(projection.m, projection.hidden, id)))
+  return projection && [value.nodes, value.excluded].every(ids =>
+    ids.every(id => visible(projection.m, projection.hidden, id))) ? { value, model: projection.m } : null
 }
 
 export function saveSubgraph(c: Core): SubgraphBookmark | null {

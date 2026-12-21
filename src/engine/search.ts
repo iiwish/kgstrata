@@ -30,10 +30,10 @@ export interface NodeSearchOptions {
 
 const normalize = (s: string) => s.normalize('NFKC').toLowerCase()
 
-// 搜索索引只在首次查询时建。模型换语言、换分组、展开或换数据时自然失效。
-const indexes = new WeakMap<Model, ReturnType<typeof buildIndex>>()
+// 文本和祖先链跟随数据版本，投影只更新可见性、分组和颜色。
+const indexes = new WeakMap<Core, ReturnType<typeof buildIndex>>()
 
-function buildIndex(m: Model, data: Normalized, limit: number) {
+function buildIndex(data: Normalized, limit: number, revision: number, locale: string) {
   const byId = new Map(data.nodes.map(n => [n.id, n]))
   const groupIndex = new Map(data.groups.map((g, i) => [g.id, i]))
   const parents = new Set<string>()
@@ -47,37 +47,56 @@ function buildIndex(m: Model, data: Normalized, limit: number) {
     }
     return ancestors
   }
-  const rows = data.nodes.map((n, order) => {
-    const layer = data.layers[n.layer]
-    const i = m.index.get(n.id)
-    const by = m.coloring[n.layer]
-    const key = by === layer.grouping ? n.group : by && n.groups && Object.hasOwn(n.groups, by) ? n.groups[by] : undefined
-    const group = i !== undefined ? m.base.nodes[i].group : key === undefined ? -1 : groupIndex.get(key) ?? -1
-    const groupName = data.groups[group]?.name ?? null
-    const parentLabel = n.parent === undefined ? null : byId.get(n.parent)?.label ?? null
-    const result = {
-      id: n.id, label: n.label, layer: layer.id, layerName: layer.name, groupName, parentLabel,
-      color: m.groupColors[group] ?? m.theme.ungrouped, folded: i === undefined,
+  const texts = data.nodes.map(n => ({
+    name: fuzzysort.prepare(normalize(n.label)),
+    id: fuzzysort.prepare(normalize(n.id)),
+    parentLabel: n.parent === undefined ? null : byId.get(n.parent)?.label ?? null,
+  }))
+  const contexts = new Map<string, ReturnType<typeof fuzzysort.prepare>>()
+  function project(m: Model) {
+    return data.nodes.map((n, order) => {
+      const layer = data.layers[n.layer]
+      const i = m.index.get(n.id)
+      const by = m.coloring[n.layer]
+      const key = by === layer.grouping ? n.group : by && n.groups && Object.hasOwn(n.groups, by) ? n.groups[by] : undefined
+      const group = i !== undefined ? m.base.nodes[i].group : key === undefined ? -1 : groupIndex.get(key) ?? -1
+      const groupName = data.groups[group]?.name ?? null
+      const { name, id, parentLabel } = texts[order]
+      const result = {
+        id: n.id, label: n.label, layer: layer.id, layerName: layer.name, groupName, parentLabel,
+        color: m.groupColors[group] ?? m.theme.ungrouped, folded: i === undefined,
+      }
+      const keyText = normalize([layer.name, groupName, parentLabel].filter(Boolean).join(' '))
+      let context = contexts.get(keyText)
+      if (!context) {
+        context = fuzzysort.prepare(keyText)
+        contexts.set(keyText, context)
+      }
+      return { result, order, name, id, context }
+    })
+  }
+  const projections = new WeakMap<Model, ReturnType<typeof project>>()
+  function forModel(m: Model) {
+    let rows = projections.get(m)
+    if (!rows) {
+      rows = project(m)
+      projections.set(m, rows)
     }
-    return {
-      result, order,
-      name: fuzzysort.prepare(normalize(n.label)),
-      id: fuzzysort.prepare(normalize(n.id)),
-      context: fuzzysort.prepare(normalize([layer.name, groupName, parentLabel].filter(Boolean).join(' '))),
-    }
-  })
-  return { rows, byId, path }
+    return { rows, byId, path }
+  }
+  return { revision, locale, limit, forModel }
 }
 
 function indexOf(c: Core) {
   const m = c.model, data = c.expansion.normal
   if (!m || !data || c.disposed || c.active) return null
-  let index = indexes.get(m)
-  if (!index) {
-    index = buildIndex(m, data, c.expansion.childLimit)
-    indexes.set(m, index)
+  const { childLimit, dataRevision } = c.expansion
+  let index = indexes.get(c)
+  if (!index || index.revision !== dataRevision || index.locale !== c.locale || index.limit !== childLimit) {
+    index = buildIndex(data, childLimit, dataRevision, c.locale)
+    indexes.set(c, index)
   }
-  return index
+  return index.forModel(m)
 }
 
 export function searchNodes(c: Core, query: string, opts: NodeSearchOptions = {}): NodeMatch[] {
