@@ -1,11 +1,11 @@
 // 按包名引入构建产物的类型（TypeScript 的自引用会走 package.json 的 exports，落到 dist/*.d.ts）
 import { Strata, isPathBookmark, type PathBookmark, type HoverInfo, type LabelOptions, type SelectInfo, type StrataContext, type StrataView } from 'kgstrata'
 import { isSubgraphBookmark, type SubgraphBookmark, type Subgraph, type SubgraphEdit } from 'kgstrata'
-import { checkLayout, layoutFromJSON, layoutStrata, layoutToJSON, registerLocale, validate, type DataIssue, type NodeStyle, type Normalized, type PlacedNode, type Resolved, type ResolvedNode, type StrataData, type StrataLayout, type StrataLayoutJSON } from 'kgstrata/headless'
+import { compareOntologyPath, type OntologySegment, checkLayout, layoutFromJSON, layoutStrata, layoutToJSON, registerLocale, validate, type DataIssue, type NodeStyle, type Normalized, type PlacedNode, type Resolved, type ResolvedNode, type StrataData, type StrataLayout, type StrataLayoutJSON } from 'kgstrata/headless'
 import { buildModel, Styler, type BaseEdge, type BaseNode, type EdgeEnd, type EdgeKind, type EdgeLook, type ExtraEdges, type LabelLook, type Looks, type Model, type NodeLook, type StyleState } from 'kgstrata/internals'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
 import { diffPlugin, type DiffApi, type DiffView } from 'kgstrata/diff'
-import { auditColors, auditPlugin, type AuditApi, type AuditTarget, type MappingAudit } from 'kgstrata/audit'
+import { compareOntologyPath as compareAuditPath, type OntologySegment as AuditSegment, auditColors, auditPlugin, type AuditApi, type AuditTarget, type MappingAudit } from 'kgstrata/audit'
 
 // path 插件用 declare module '../engine' 给 StrataView 补的 path 字段，在产物里仍然成立
 export const path: StrataView['path'] = ['ent:a', 'tbl:b']
@@ -26,6 +26,12 @@ export const passiveDraw = (s: Strata, ctx: StrataContext) => {
     ctx.overlay({ needsFrame }),
   ]
 }
+export function auditPath(api: AuditApi, nodes: readonly string[], audit: MappingAudit): [OntologySegment[], AuditSegment[]] {
+  const target = { kind: 'path', nodes } satisfies AuditTarget
+  api.select(target)
+  return [compareAuditPath(nodes, audit), compareOntologyPath(nodes, audit)]
+}
+
 export const audits = (a: AuditApi): [MappingAudit | null, number | undefined, string] => [a.show({ maxHops: 2, joinTypes: ['fk'] }), a.current?.maxHops, auditColors('light').gap]
 // 核心入口不再转出底层的东西
 // @ts-expect-error Model 只在 kgstrata/internals

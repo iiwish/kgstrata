@@ -226,6 +226,18 @@ type AuditTarget =
   | { kind: 'path'; nodes: readonly string[] }
 ```
 
+调用 `audit.show()` 后，传入至少两个上层节点 ID，按行进顺序对照每段关系。`kgstrata/audit` 和 `kgstrata/headless` 都导出 `compareOntologyPath` 和 `OntologySegment`。每段的 `paths` 包含并列最短路径，`selected` 是首条路径或缺口处的 `null`。插件点亮首条路径与映射桥，走不通或缺映射的关系显示为虚线。缺少本体关系的段标记为 `missing`，图上只显示已有的边。用 `audit.select(null)` 清除对照。
+
+```ts
+import { compareOntologyPath, type OntologySegment } from 'kgstrata/audit'
+
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+if (audit.current) {
+  const segments: OntologySegment[] = compareOntologyPath(nodes, audit.current)
+  audit.select({ kind: 'path', nodes })
+}
+```
+
 `auditColors(scheme?)` 返回审计在 3D 里用的 `{ gap, weak }`，自己写面板时用。给主题（`auditColors(strata.theme)`）或者 `'dark' | 'light'`，跟着 `theme.diffScheme` 走。React 的 `AuditPanel` 就是这么取的。`kgstrata/audit` 也转出了 `auditMappings` 和它的类型。
 
 ### 视图状态

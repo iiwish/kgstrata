@@ -226,6 +226,18 @@ type AuditTarget =
   | { kind: 'path'; nodes: readonly string[] }
 ```
 
+After `audit.show()`, pass at least two upper node IDs in traversal order. Both `kgstrata/audit` and `kgstrata/headless` export `compareOntologyPath` and `OntologySegment`. Each segment lists equally short alternatives in `paths`. The plugin highlights `selected`, the first path, and its mapping bridges. Gaps have a null selection. Unreachable and unmapped relations appear dashed. A `missing` step has no ontology edge to draw. Call `audit.select(null)` to clear the comparison.
+
+```ts
+import { compareOntologyPath, type OntologySegment } from 'kgstrata/audit'
+
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+if (audit.current) {
+  const segments: OntologySegment[] = compareOntologyPath(nodes, audit.current)
+  audit.select({ kind: 'path', nodes })
+}
+```
+
 `auditColors(scheme?)` returns `{ gap, weak }` as the audit draws them, for building your own panel. Pass the theme (`auditColors(strata.theme)`) or `'dark' | 'light'`; it follows `theme.diffScheme`. The React `AuditPanel` does this. `kgstrata/audit` also re-exports `auditMappings` and its types.
 
 ### View state

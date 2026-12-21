@@ -328,7 +328,7 @@ export function App() {
 
           {mode === 'audit' && (
             <aside className="side kgs-panel">
-              {SET === shop && kit && <ShopComparison api={kit.audit} />}
+              {SET === shop && !STRESS && kit && <ShopComparison api={kit.audit} />}
               <AuditPanel />
             </aside>
           )}
@@ -365,7 +365,7 @@ function ShopComparison({ api }: { api: AuditApi }) {
   useEffect(() => {
     const sync = () => setActive(api.selected?.kind === 'path')
     sync()
-    const off = [api.on('select', sync), api.on('enter', sync)]
+    const off = [api.on('select', sync), api.on('enter', sync), api.on('exit', sync)]
     return () => off.forEach(fn => fn())
   }, [api])
   const labels = ZH ? ['顾客', '订单', '优惠券', '促销'] : ['Customer', 'Order', 'Coupon', 'Promotion']
@@ -376,7 +376,7 @@ function ShopComparison({ api }: { api: AuditApi }) {
       {ZH ? '本体路径 ↔ 物理连接' : 'Compare ontology and joins'}
     </button>
     {active && api.current && <ol>{compareOntologyPath(shopPath, api.current).map((s, i) =>
-      <li key={s.source}>{labels[i]} → {labels[i + 1]} · {s.status === 'joined'
+      <li key={`${i}:${s.source}`}>{labels[i]} → {labels[i + 1]} · {s.status === 'joined'
         ? s.selected?.nodes.map(id => id.slice(4)).join(' → ') : <strong>{gaps[s.status]}</strong>}</li>)}</ol>}
   </div>
 }

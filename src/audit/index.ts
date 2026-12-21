@@ -31,7 +31,7 @@ declare module '../engine/types.js' {
   }
 }
 
-/** Something the audit reports: an upper relation, a lower join, or a node (`id` as in `MappingAudit`). */
+/** An upper relation, lower join or node by ID, or a path of at least two upper node IDs in traversal order. */
 export type AuditTarget =
   | { kind: 'relation' | 'join' | 'node'; id: string }
   | { kind: 'path'; nodes: readonly string[] }
@@ -123,8 +123,9 @@ interface Lit {
   nodes: Set<number>
   edges: Set<number>
   path: Set<number>
-  /** 被选中的“那一个”：选关系时是它的两端，选外键时是它的两张表，选节点时是它自己 */
+  /** 对照路径中缺映射或走不通的关系边 */
   gaps: Set<number>
+  /** 选中的节点、关系或外键的两端，或路径上的上层节点 */
   core: Set<number>
 }
 
@@ -236,7 +237,7 @@ function install(ctx: StrataContext): AuditApi {
     st.selected = copyTarget(next)
     st.lit = next ? litOf(st, next) : null
     ctx.invalidate?.()
-    events.emit('select', next)
+    events.emit('select', copyTarget(next))
     if (next && frame) shot(next)
     else if (!next) ctx.releaseCamera()
   }

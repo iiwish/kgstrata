@@ -13,6 +13,7 @@ interface Props {
 
 type Item = { name: string; snapshot: SubgraphBookmark }
 const LIMIT = 30
+const MAX_JSON_BYTES = 512 * 1024
 
 function read(key: string) {
   const data: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
@@ -281,13 +282,16 @@ function Library({ engine, zh, storageKey, graph, saving, close }: Props & { sav
   const upload = async (file: File) => {
     const control = input.current
     if (!control) return
+    if (file.size > MAX_JSON_BYTES) return setError(zh ? '文件过大，最多可导入 512 KiB。' : 'File too large. Import up to 512 KiB.')
     control.disabled = true
     setError('')
     try {
-      const value = JSON.parse(await file.text())
+      const value: unknown = JSON.parse(await file.text())
       if (control !== input.current) return
-      if (value?.version !== 1) return setError(zh ? '不支持此书签版本。' : 'Unsupported bookmark version.')
-      if (!isSubgraphBookmark(value)) return setError(zh ? '子图书签格式无效。' : 'Invalid subgraph bookmark.')
+      const invalid = zh ? '子图书签格式无效。' : 'Invalid subgraph bookmark.'
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !('version' in value)) return setError(invalid)
+      if (value.version !== 1) return setError(zh ? '不支持此书签版本。' : 'Unsupported bookmark version.')
+      if (!isSubgraphBookmark(value)) return setError(invalid)
       if (!('dataset' in value) || value.dataset !== dataset) return setError(zh ? '数据集或层数不匹配。' : 'Dataset or layer count mismatch.')
       if (!engine.restoreSubgraph(value)) return setError(zh ? '当前图中找不到书签中的节点或图层。' : 'Bookmark nodes or layers are unavailable in this graph.')
       close()

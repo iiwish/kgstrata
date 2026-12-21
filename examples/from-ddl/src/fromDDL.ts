@@ -32,34 +32,36 @@ export function fromDDL(sql: string): StrataData {
     const table = create[1]
     const parent = 'tbl:' + table
     data.nodes.push({ id: parent, label: table, layer: 'table', type: 'table' })
-    const primary: string[] = []
-    keys.set(table, primary)
+    const primary = new Set<string>()
     const columns = new Set<string>()
     for (const definition of split(create[2], ',')) {
       const part = definition.replace(/^constraint\s+\w+\s+/, '')
       const pk = /^primary\s+key\s*\(([^)]+)\)$/.exec(part)
       if (pk) {
-        primary.push(...names(pk[1]))
+        for (const column of names(pk[1])) primary.add(column)
         continue
       }
+      if (/^primary\b/.test(part)) throw new Error('Invalid or unsupported PRIMARY KEY')
       const fk = /^foreign\s+key\s*\(([^)]+)\)\s+/.exec(part)
       const ref = /\breferences\s+([a-z_]\w*)\s*(?:\(([^)]+)\))?$/.exec(part)
-      if ((fk || /\breferences\b/.test(part)) && !ref) throw new Error('Unsupported reference')
-      if (fk && ref) {
+      if (fk) {
+        if (!ref || ref.index !== fk[0].length) throw new Error('Unsupported foreign key reference')
         references.push({ table, columns: names(fk[1]), target: ref[1], remote: ref[2] ? names(ref[2]) : undefined })
         continue
       }
+      if (/\breferences\b/.test(part) && !ref) throw new Error('Unsupported reference')
       const column = /^([a-z_]\w*)\s+\w+/.exec(part)?.[1]
       if (!column || columns.has(column) || /^(unique|check|foreign)$/.test(column)) throw new Error('Expected a unique column')
       columns.add(column)
-      if (/\bprimary\s+key\b/.test(part)) primary.push(column)
+      if (/\bprimary\s+key\b/.test(part)) primary.add(column)
       if (ref) references.push({ table, columns: [column], target: ref[1], remote: ref[2] ? names(ref[2]) : undefined })
     }
-    if (!columns.size || primary.some(c => !columns.has(c))) throw new Error('Invalid primary key or empty table')
+    if (!columns.size || [...primary].some(c => !columns.has(c))) throw new Error('Invalid primary key or empty table')
+    keys.set(table, [...primary])
     for (const column of columns) {
       const id = field(table, column)
       fields.add(id)
-      data.nodes.push({ id, label: column, parent, layer: 'table', type: 'field', attrs: { primaryKey: primary.includes(column) } })
+      data.nodes.push({ id, label: column, parent, layer: 'table', type: 'field', attrs: { primaryKey: primary.has(column) } })
     }
   }
   // Resolve after collecting all tables so forward references work.

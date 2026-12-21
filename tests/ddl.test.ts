@@ -20,3 +20,20 @@ it('前向引用复合主键，标识符不会读到原型', () => {
   expect(() => fromDDL('CREATE TABLE a (id INT REFERENCES b(id))')).toThrow()
   expect(() => fromDDL('CREATE TABLE a (id INT, PRIMARY KEY (other))')).toThrow()
 })
+
+it.each(['PRIMARY KEY ()', 'PRIMARY KEY (id) DEFERRABLE'])('拒绝无效或不支持的主键定义 %s', clause => {
+  expect(() => fromDDL(`CREATE TABLE t (id INT, ${clause})`)).toThrow(/PRIMARY KEY/)
+})
+
+it('拒绝外键列和 REFERENCES 之间的非法内容', () => {
+  expect(() => fromDDL(`
+    CREATE TABLE parent (id INT PRIMARY KEY);
+    CREATE TABLE child (pid INT, FOREIGN KEY (pid) invalid REFERENCES parent(id));`)).toThrow(/reference/)
+})
+
+it('列级与表级重复主键只计一次，省略引用列时仍可匹配', () => {
+  const physical = fromDDL(`
+    CREATE TABLE parent (id INT PRIMARY KEY, PRIMARY KEY (id));
+    CREATE TABLE child (pid INT REFERENCES parent);`)
+  expect(physical.relations).toEqual([{ source: 'fld:child.pid', target: 'fld:parent.id', type: 'fk' }])
+})

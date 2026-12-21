@@ -910,6 +910,18 @@ describe('映射审计插件', async () => {
     return { s, audit, data }
   }
 
+  it('路径选择事件与调用方和插件内部的节点数组相互独立', () => {
+    const { audit } = setup()
+    audit.show()
+    const nodes = ['c:customer', 'c:order']
+    audit.on('select', target => {
+      if (target?.kind === 'path') (target.nodes as string[]).reverse()
+    })
+    audit.select({ kind: 'path', nodes })
+    expect(nodes).toEqual(['c:customer', 'c:order'])
+    expect(audit.selected).toEqual({ kind: 'path', nodes })
+  })
+
   it('路径对照点亮两层、桥和缺口，清除后恢复', () => {
     const { s, audit } = setup()
     audit.show()

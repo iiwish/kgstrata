@@ -428,6 +428,10 @@ async function checkSubgraph() {
   }
   for (const [raw, message] of [
     ['{bad', 'JSON 已损坏'],
+    [' '.repeat(512 * 1024 + 1), '文件过大'],
+    ['null', '格式无效'],
+    ['[]', '格式无效'],
+    ['123', '格式无效'],
     [JSON.stringify({ ...original, version: 2 }), '版本'],
     [JSON.stringify({ ...original, dataset: 'shop:2' }), '不匹配'],
     [JSON.stringify({ ...original, roots: [] }), '格式无效'],
@@ -441,7 +445,8 @@ async function checkSubgraph() {
   await tap('返回探索')
   await tap('新建子图')
   await tap('我的子图')
-  await upload(JSON.stringify(original))
+  const json = JSON.stringify(original)
+  await upload(json + ' '.repeat(512 * 1024 - Buffer.byteLength(json)))
   await panel.getByRole('searchbox').waitFor()
   assert.deepEqual(await members(), snapshotRows)
   assert.equal(await stored(), archive)
@@ -855,6 +860,9 @@ try {
   const restored = await pixels(light, true)
   if (restored) assert.ok(restored.count > 100, '上下文还原后首帧为空')
   else console.warn('没有 WEBGL_lose_context，跳过上下文恢复检查')
+  await light.getByRole('tab', { name: 'Audit' }).click()
+  await light.locator('.kgs-audit').waitFor()
+  assert.equal(await light.locator('.shop-path').count(), 0)
   await light.close()
   assert.deepEqual(errors, [])
   console.log('check:demo 通过')
