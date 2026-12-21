@@ -414,6 +414,38 @@ async function checkSubgraph() {
   if (image) assert.ok(image.count > 100 && image.ink > 0, '子图恢复后画布为空')
   await snapshot(page, '1280-subgraph-restored')
   await tap('我的子图')
+  const exportGraph = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), tap('导出 JSON')])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    return JSON.parse(Buffer.concat(chunks).toString())
+  }
+  const original = await exportGraph()
+  const archive = await stored()
+  const upload = async raw => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap('导入 JSON')])
+    await chooser.setFiles({ name: 'graph.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
+  }
+  for (const [raw, message] of [
+    ['{bad', 'JSON 已损坏'],
+    [JSON.stringify({ ...original, version: 2 }), '版本'],
+    [JSON.stringify({ ...original, dataset: 'shop:2' }), '不匹配'],
+    [JSON.stringify({ ...original, roots: [] }), '格式无效'],
+    [JSON.stringify({ ...original, excluded: ['unknown'] }), '找不到'],
+  ]) {
+    await upload(raw)
+    await panel.getByRole('alert').filter({ hasText: message }).waitFor()
+    assert.deepEqual(await exportGraph(), original)
+    assert.equal(await stored(), archive)
+  }
+  await tap('返回探索')
+  await tap('新建子图')
+  await tap('我的子图')
+  await upload(JSON.stringify(original))
+  await panel.getByRole('searchbox').waitFor()
+  assert.deepEqual(await members(), snapshotRows)
+  assert.equal(await stored(), archive)
+  await tap('我的子图')
   await tap('删除 两位起点')
   await tap('确认删除')
   await panel.getByText('暂无已保存的子图').waitFor()

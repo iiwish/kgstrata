@@ -106,7 +106,7 @@ function LayoutTools({ engine, graph: q, zh, shareUrl, annotate }: Props & { ann
     const snapshot = engine.saveSubgraph()
     if (!snapshot) return
     const url = subgraphUrl(new URL(shareUrl, location.href), snapshot)
-    if (!url) return setNotice(zh ? '链接过长，请缩小子图或导出图片。' : 'Link too long. Reduce the graph or export an image.')
+    if (!url) return setNotice(zh ? '链接过长，请在「我的子图」导出 JSON。' : 'Link too long. Export JSON in My subgraphs.')
     try {
       await navigator.clipboard.writeText(url)
       setNotice(zh ? '子图链接已复制' : 'Subgraph link copied')
@@ -221,7 +221,7 @@ function Groups({ engine, graph: q, zh, close }: Props & { close(): void }) {
   </>
 }
 
-function Library({ engine, zh, storageKey, saving, close }: Props & { saving: boolean; close(): void }) {
+function Library({ engine, zh, storageKey, graph, saving, close }: Props & { saving: boolean; close(): void }) {
   const [items, setItems] = useState<Item[]>([])
   const [name, setName] = useState('')
   const [remove, setRemove] = useState<Item | null>(null)
@@ -267,6 +267,34 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
       setName('')
     } catch { setError(unavailable) }
   }
+  const input = useRef<HTMLInputElement>(null)
+  const dataset = storageKey.replace('kgstrata:subgraphs:v1:', '')
+  const download = () => {
+    const snapshot = engine.saveSubgraph()
+    if (!snapshot) return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify({ dataset, ...snapshot }, null, 2)], { type: 'application/json' }))
+    link.download = 'kgstrata-subgraph.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
+  const upload = async (file: File) => {
+    const control = input.current
+    if (!control) return
+    control.disabled = true
+    setError('')
+    try {
+      const value = JSON.parse(await file.text())
+      if (control !== input.current) return
+      if (value?.version !== 1) return setError(zh ? '不支持此书签版本。' : 'Unsupported bookmark version.')
+      if (!isSubgraphBookmark(value)) return setError(zh ? '子图书签格式无效。' : 'Invalid subgraph bookmark.')
+      if (!('dataset' in value) || value.dataset !== dataset) return setError(zh ? '数据集或层数不匹配。' : 'Dataset or layer count mismatch.')
+      if (!engine.restoreSubgraph(value)) return setError(zh ? '当前图中找不到书签中的节点或图层。' : 'Bookmark nodes or layers are unavailable in this graph.')
+      close()
+    } catch {
+      setError(zh ? '无法读取文件或 JSON 已损坏。' : 'Unreadable file or malformed JSON.')
+    } finally { control.disabled = false }
+  }
   const title = zh ? '我的子图' : 'My subgraphs'
   const placeholder = zh ? '子图名称' : 'Subgraph name'
   return <>
@@ -275,6 +303,16 @@ function Library({ engine, zh, storageKey, saving, close }: Props & { saving: bo
       <strong>{title}</strong>
       <small>{items.length} / {LIMIT}</small>
     </div>
+    <div className="sg-line sg-actions">
+      <button disabled={!graph.nodes.length} onClick={download}> {zh ? '导出 JSON' : 'Export JSON'}</button>
+      <button onClick={() => input.current?.click()}>{zh ? '导入 JSON' : 'Import JSON'}</button>
+      <input hidden type="file" accept=".json,application/json" ref={input} onChange={e => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) void upload(file)
+      }} />
+    </div>
+    <small>{zh ? '导出当前子图，含 ID、分组和备注。导入需相同数据集和层数，仅替换当前视图。' : 'Exports the current graph with IDs, groups and notes. Import replaces only the view on the same dataset and layers.'}</small>
     {saving && <form className="sg-line" onSubmit={e => { e.preventDefault(); write() }}>
       <input autoFocus maxLength={64} aria-label={placeholder} placeholder={placeholder} value={name}
         onChange={e => { setName(e.target.value); setError('') }} />

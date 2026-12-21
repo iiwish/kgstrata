@@ -285,7 +285,7 @@ if (saved) strata.restoreSubgraph(saved)
 | `showStats` | Defaults to `true`. Controls header totals for layers, nodes and edges, not individual layer captions. |
 | `showLegend` | Defaults to `true`. Hide group names, counts and notes without changing group colours. |
 
-These settings apply only to the image, not the live camera, layout, history or bookmark. The demo encodes the bookmark in a `#kg-subgraph=` fragment. Recipients need the same dataset but no local bookmarks. Links expose node and layer identifiers, group names and notes even when the image omits the legend. Use an image for URLs exceeding 16384 characters.
+These settings apply only to the image, not the live camera, layout, history or bookmark. The demo encodes the bookmark in a `#kg-subgraph=` fragment. Recipients need the same dataset but no local bookmarks. Links expose node and layer identifiers, group names and notes even when the image omits the legend. For URLs over 16,384 characters, choose My subgraphs → Export JSON. The file includes the same IDs, groups and notes plus the dataset and layer scope. Use Import JSON on the same dataset and layer count to resume editing. Import replaces the current view. Save separately to add a local bookmark.
 
 ### Camera
 

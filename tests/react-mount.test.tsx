@@ -134,7 +134,7 @@ describe('子图本地存储', () => {
     await render(<SubgraphPanel engine={engine as unknown as Strata} graph={graph as unknown as Subgraph}
       storageKey={key} zh shareUrl="https://example.org" />)
     click('保存子图')
-    typeIn(container.querySelector('input')!, 'new')
+    typeIn(container.querySelector<HTMLInputElement>('form input')!, 'new')
   }
   afterEach(() => localStorage.removeItem(key))
 

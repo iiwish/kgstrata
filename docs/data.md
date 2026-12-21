@@ -4,6 +4,12 @@
 
 This page describes the `StrataData` object you pass to `setData`, how containment and roll-up work, every validation issue, and some modelling advice. The types live in `src/types.ts` and are exported from `kgstrata` and `kgstrata/headless`.
 
+## Start from SQL DDL
+
+The [runnable example](../examples/from-ddl/src/data.ts) calls [fromDDL(sql)](../examples/from-ddl/src/fromDDL.ts) to build one physical layer. A `fld:table.column` node points to its `tbl:table` parent. Primary key fields carry `attrs.primaryKey`. Composite foreign keys generate one `fk` per column pair. The example adds concepts and cross-layer relations before auditing and comparing paths.
+
+Use simple `CREATE TABLE` statements with column or table primary and foreign keys. Unquoted ASCII identifiers are folded to lowercase. Omitted reference columns use the target primary key. Quoted names, string literals, schema prefixes, dialect options and `ALTER TABLE` are outside this subset.
+
 ## Overview
 
 Four flat lists: layers, nodes, relations, groupings.
