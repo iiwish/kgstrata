@@ -14,6 +14,7 @@ React 18 and 19 are accepted as peers; 18.3 and 19 have been tested.
 |---|---|---|
 | `kgstrata/react` | `<StrataCanvas>`, provider, hooks, core panels | no |
 | `kgstrata/react/path` | `<PathList>` | no |
+| `kgstrata/react/audit` | `<AuditPanel>`, `auditItems` | no |
 | `kgstrata/react/diff` | `<DiffPanel>`, `changesByLayer` | yes (via `kgstrata/diff`) |
 | `kgstrata/react/styles.css` | optional panel styles | — |
 
@@ -46,7 +47,7 @@ The container comes with default rules, `position: relative; width: 100%; height
 | Prop | Type | Meaning |
 |---|---|---|
 | `data` | `StrataData \| null \| undefined` | Passed to `setData` when the reference changes. Build it once or `useMemo` it; a new object on every render means a new layout on every render. |
-| `options` | `StrataOptions` | Read at creation. `locale`, `messages`, `theme`, `labels` and `colorBy` then follow the prop (see [Changing options](#changing-options)); the others are read once: change the component's `key` to recreate with them. |
+| `options` | `StrataOptions` | Read at creation. `locale`, `messages`, `theme`, `labels`, `colorBy` and `idleRotate` then follow the prop (see [Changing options](#changing-options)); the others are read once: change the component's `key` to recreate with them. |
 | `plugins` | `readonly StrataPlugin[]` | Installed in order after creation, before the first `setData`. Read once. |
 | `onReady` | `(strata, apis) => void \| (() => void)` | Called after creation. `apis` are the plugin APIs, in the order of `plugins`. May return a cleanup function, called before disposal. |
 | `onIssues` | `(issues: DataIssue[]) => void` | Called after every `setData`, also with `[]`. |
@@ -61,6 +62,10 @@ The container comes with default rules, `position: relative; width: 100%; height
 | `onFocus` | `(layer: string \| null) => void` | `focus` |
 | `onHero` | `(hero: HeroInfo) => void` | `hero` |
 | `onLayers` | `(layers: LayerInfo[]) => void` | `layers` |
+| `onColorBy` | `(value: StrataEvents['colorBy']) => void` | `colorBy` |
+| `onExplore` | `(value: StrataEvents['explore']) => void` | `explore` |
+| `onSubgraph` | `(value: StrataEvents['subgraph']) => void` | `subgraph` |
+| `onOverlap` | `(value: StrataEvents['overlap']) => void` | `overlap` |
 | `onExpanded` | `(ids: string[]) => void` | `expanded` |
 | `onContextLost`, `onContextRestored` | `() => void` | `contextlost`, `contextrestored` |
 | `onLocale` | `(locale: Locale) => void` | `locale` |
@@ -81,6 +86,7 @@ A few options have a setter on the instance. When one of them changes in the `op
 | `theme` | `setTheme(theme)` | `setTheme({})` (`DARK`) |
 | `labels` | `setLabels(labels)` | `setLabels({})` |
 | `colorBy` | `setColorBy(colorBy)` | `setColorBy({})` |
+| `idleRotate` | `setIdleRotate(idleRotate)` | `setIdleRotate(true)` (always off with `reducedMotion`) |
 
 Values are compared by content, not by reference, so `options={{ theme: { scheme: 'light' } }}` written inline does not call `setTheme` on every render. The first mount does not call them (creation already used the options), and neither do the two mounts of strict mode. A setter runs only when the prop changes: if a panel or `setView` changed the same thing meanwhile (`setLocale` from a language menu, `colorBy` restored from a view), the prop does not undo it until its own value changes again.
 
@@ -181,6 +187,8 @@ Tooltip that follows the `hover` event: name, layer name · group name, and "N f
 | `offset` | `[number, number]` | Distance from the pointer in px. Default `[16, 14]`. |
 
 ### `<NodeSearch>`
+
+`kgstrata/react` exports `NodeSearchProps` and `NodeLensProps` as aliases of `PanelProps`.
 
 Place `<NodeSearch />` inside `<StrataCanvas>` in the panorama. Search by name, id, layer, group or parent, then filter by layer. Use Ctrl+K, Cmd+K or / to focus the search field, arrow keys to move, Enter to locate, and Escape to dismiss. The back arrow restores the view from before the first lookup. Nodes beyond `childLimit` are marked and cannot be selected. For a custom control, use [searchNodes and locateNode](api.md).
 

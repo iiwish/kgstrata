@@ -226,3 +226,7 @@ stageOf({ radii: [26, 20], mix: [1, 0] })
 
 - An injected layout must be for the same data: positions are looked up by node id, layers by index.
 - Indexes in `StrataLayout` (`layer`, `group`, `blocks`) refer to the `Resolved` you passed in, not to ids.
+
+### Compare paths
+
+`compareOntologyPath(upperPath, audit)` returns one `OntologySegment` per adjacent pair, or an empty array for fewer than two nodes. It takes the first forward relation in audit order, otherwise the first reverse relation with nodes and joins reversed. Repeated IDs look for a self-loop. Absent relations yield `missing`. Other statuses are `joined`, `unreachable` and `unmapped`. The mapping candidates are `sourceNodes` and `targetNodes`. The first of the equally short `paths` is `selected`, or null for gaps. Choices are independent, so adjacent segments may land on different tables for the same concept.

@@ -17,10 +17,10 @@ Each layer is a graph with its own relations, and the layers are linked by a man
 - **Hidden layers with bridges.** Hide a middle layer and the layers it separated get dashed lines through it: metrics connect straight to the tables they land on.
 - **Containment.** Nodes contain children (tables contain fields). Children are folded by default and their relations roll up to the parent with summed weights; double-click to expand.
 - **Relationship discovery.** Search for nodes, explore one or two hops, compare alternative paths by relation type and direction, and save the comparison.
-- **[Custom subgraphs](docs/api.md#free-exploration-and-custom-subgraphs).** Expand selected nodes, prune branches, drag and pin members on an independent plane, and add coloured groups with notes. Restore a JSON bookmark or export a 2560 × 1440 PNG. The demo includes local saves and share links.
+- **[Custom subgraphs](docs/api.md#free-exploration-and-custom-subgraphs).** Expand selected nodes, prune branches, drag and pin members on an independent plane, and add coloured groups with notes. Restore a JSON bookmark or export a 2560 × 1440 PNG. The demo includes local saves and share links. My subgraphs exports and imports editable JSON files for the same dataset and layer count.
 - **Path replay** (plugin). A question walks through the ontology and down into the tables, step by step.
 - **Version comparison** (plugin). Semantic diff of two versions with [kgdiff](https://github.com/iiwish/kgdiff): added, removed, renamed, merged, re-mapped. Replayable.
-- **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel.
+- **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel. In the shop demo, open Audit → Compare ontology and joins to see shortest joins and gaps for each step.
 - **React components.** `<StrataCanvas>`, hooks and panels (layer list, hero slider, path list, diff panel, audit panel).
 - **Per-instance language and theme.** English and Simplified Chinese; every theme colour can be overridden. A dark theme and a light one (ink on paper).
 - **Names in several languages.** Node, layer, group and relation names can be given per language and follow `setLocale` without a new layout.
@@ -131,6 +131,8 @@ const layout = layoutStrata(resolve(data).resolved) // positions, blocks, mappin
 
 ## Data contract at a glance
 
+Start with the [DDL example](examples/from-ddl) to convert table definitions into a physical layer and add concepts and mappings.
+
 Four flat lists: `layers` (top to bottom), `nodes`, `relations`, optional `groupings`.
 
 - A relation between two nodes of the same layer stays in that layer; between layers it is a mapping. There is one relation type.
@@ -176,10 +178,6 @@ Full reference: [docs/data.md](docs/data.md).
 - Needs WebGL. Without it, `new Strata()` throws `StrataError` with `code: 'webgl-unavailable'` and `<StrataCanvas>` renders a fallback.
 - Run with three.js 0.154 to 0.187 (0.153 fails in the shaders), React 18.3 and 19. Type declarations checked with `skipLibCheck: false` on TypeScript 5.2, 5.6 and 7.0 with `@types/three` 0.160, 0.170 and 0.187. Bundlers: see [Bundlers](docs/getting-started.md#bundlers).
 - Safari and Firefox have not been tested.
-
-Not done yet:
-
-- Paths side by side: the ontology path above, the matching join path below.
 
 ## Contributing
 

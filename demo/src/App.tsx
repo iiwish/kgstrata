@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { inkOf, pickText, type Strata, type StrataOptions, type StrataView } from 'kgstrata'
-import { auditPlugin, type AuditApi } from 'kgstrata/audit'
+import { auditPlugin, compareOntologyPath, type AuditApi } from 'kgstrata/audit'
 import { diffPlugin, type DiffApi, type StrataDiff } from 'kgstrata/diff'
 import { pathPlugin, type PathApi } from 'kgstrata/path'
 import { FollowToggle, HeroMixSlider, LayerList, NodeDetails, NodeLens, NodeSearch, NodeTip, SpreadSlider, StrataCanvas, usePathLibrary, useStrataState, ViewButtons } from 'kgstrata/react'
@@ -328,6 +328,7 @@ export function App() {
 
           {mode === 'audit' && (
             <aside className="side kgs-panel">
+              {SET === shop && !STRESS && kit && <ShopComparison api={kit.audit} />}
               <AuditPanel />
             </aside>
           )}
@@ -356,4 +357,26 @@ export function App() {
       </StrataCanvas>
     </div>
   )
+}
+
+const shopPath = ['c:customer', 'c:order', 'c:coupon', 'c:promotion']
+function ShopComparison({ api }: { api: AuditApi }) {
+  const [active, setActive] = useState(false)
+  useEffect(() => {
+    const sync = () => setActive(api.selected?.kind === 'path')
+    sync()
+    const off = [api.on('select', sync), api.on('enter', sync), api.on('exit', sync)]
+    return () => off.forEach(fn => fn())
+  }, [api])
+  const labels = ZH ? ['顾客', '订单', '优惠券', '促销'] : ['Customer', 'Order', 'Coupon', 'Promotion']
+  const gaps = ZH ? { unreachable: '不连通', unmapped: '未映射', missing: '缺少关系' }
+    : { unreachable: 'Unreachable', unmapped: 'Unmapped', missing: 'Missing relation' }
+  return <div className="shop-path">
+    <button aria-pressed={active} onClick={() => api.select(active ? null : { kind: 'path', nodes: shopPath })}>
+      {ZH ? '本体路径 ↔ 物理连接' : 'Compare ontology and joins'}
+    </button>
+    {active && api.current && <ol>{compareOntologyPath(shopPath, api.current).map((s, i) =>
+      <li key={`${i}:${s.source}`}>{labels[i]} → {labels[i + 1]} · {s.status === 'joined'
+        ? s.selected?.nodes.map(id => id.slice(4)).join(' → ') : <strong>{gaps[s.status]}</strong>}</li>)}</ol>}
+  </div>
 }

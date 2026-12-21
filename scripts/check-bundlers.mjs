@@ -289,8 +289,12 @@ if (!targets.length) {
 const work = value('dir') ? resolve(value('dir')) : mkdtempSync(join(tmpdir(), 'kgstrata-bundlers-'))
 mkdirSync(work, { recursive: true })
 const site = join(work, 'site')
-const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 << 20 })
-const tail = (err) => String(err.stdout ?? '') + String(err.stderr ?? '')
+// CI 直接把子进程输出交给工作流归档，超时或进程退出也能保留已输出的内容。
+const output = process.env.GITHUB_ACTIONS ? 'inherit' : 'pipe'
+const run = (cmd, args, cwd) => execFileSync(cmd, args, {
+  cwd, stdio: ['ignore', output, output], encoding: 'utf8', maxBuffer: 64 << 20,
+})
+const tail = (err) => (String(err.stdout ?? '') + String(err.stderr ?? '')) || err.message
 
 if (!existsSync(join(ROOT, 'dist/index.js'))) {
   console.error('先跑 pnpm build')

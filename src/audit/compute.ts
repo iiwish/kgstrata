@@ -273,3 +273,41 @@ function shortestPaths(
   }
   return paths
 }
+
+/** One adjacent pair in traversal order. A missing relation has no inferred bridges. */
+export interface OntologySegment {
+  source: string
+  target: string
+  relationId: string | null
+  status: RelationAudit['status'] | 'missing'
+  /** Lower mapping candidates on the starting side. */
+  sourceNodes: string[]
+  /** Lower mapping candidates on the ending side. */
+  targetNodes: string[]
+  /** Equally short paths in audit order, oriented along the walk. */
+  paths: JoinPath[]
+  /** The first path, or null for a gap. */
+  selected: JoinPath | null
+}
+
+/** Pairs consecutive upper nodes with audited joins. Prefers the first forward relation, then the first reverse one. */
+export function compareOntologyPath(upperPath: readonly string[], audit: MappingAudit): OntologySegment[] {
+  const pairs = new Map<string, Map<string, RelationAudit>>()
+  for (const r of audit.relations) {
+    let row = pairs.get(r.source)
+    if (!row) pairs.set(r.source, row = new Map())
+    if (!row.has(r.target)) row.set(r.target, r)
+  }
+  return upperPath.slice(1).map((target, i) => {
+    const source = upperPath[i]
+    const r = pairs.get(source)?.get(target) ?? pairs.get(target)?.get(source)
+    const reverse = r?.source !== source
+    const paths = r?.paths.map(p => reverse ? { ...p, nodes: [...p.nodes].reverse(), joins: [...p.joins].reverse() } : p) ?? []
+    return {
+      source, target, relationId: r?.id ?? null, status: r?.status ?? 'missing',
+      sourceNodes: (reverse ? r?.targetNodes : r?.sourceNodes) ?? [],
+      targetNodes: (reverse ? r?.sourceNodes : r?.targetNodes) ?? [],
+      paths, selected: paths[0] ?? null,
+    }
+  })
+}

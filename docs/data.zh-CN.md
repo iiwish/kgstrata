@@ -4,6 +4,12 @@
 
 这篇讲交给 `setData` 的 `StrataData` 长什么样、包含和上卷怎么算、校验会报哪些问题，以及建模上的建议。类型在 `src/types.ts`，从 `kgstrata` 和 `kgstrata/headless` 都能引入。
 
+## 从 SQL 建表语句开始
+
+[可运行示例](../examples/from-ddl/src/data.ts) 调用 [fromDDL(sql)](../examples/from-ddl/src/fromDDL.ts) 创建单个物理层。表和字段的 ID 分别为 `tbl:表名`、`fld:表名.字段名`，字段通过 `parent` 归属表。主键标在 `attrs.primaryKey`，复合外键按列配对生成 `fk`。示例添加本体节点及跨层关系后运行审计和路径对照。
+
+仅适合简单的 `CREATE TABLE`、列级和表级主外键，未加引号的 ASCII 标识符统一转成小写。省略引用列时使用目标主键。带引号的名称、字符串、模式前缀、方言选项和 `ALTER TABLE` 超出示例范围。
+
 ## 总览
 
 四个扁平的列表：层、节点、关系、分组。

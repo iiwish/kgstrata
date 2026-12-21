@@ -233,6 +233,13 @@ async function checkLens() {
 
 async function checkDetails() {
   const page = await open(1280, 800, 'lang=en&data=shop', 'reduce')
+  await page.getByRole('tab', { name: 'Audit' }).click()
+  const compare = page.getByRole('button', { name: 'Compare ontology and joins' })
+  await compare.click()
+  assert.deepEqual(await page.locator('.shop-path li').allTextContents(), ['Customer → Order · customers → orders', 'Order → Coupon · Unreachable', 'Coupon → Promotion · Unmapped'])
+  await compare.click()
+  assert.equal(await page.locator('.shop-path li').count(), 0)
+  await page.getByRole('tab', { name: 'Overview' }).click()
   await page.keyboard.press('Control+k')
   const input = page.locator('.kgs-search input')
   await input.fill('orders')
@@ -361,6 +368,15 @@ async function checkSubgraph() {
   await tap('保存子图')
   const name = panel.getByRole('textbox', { name: '子图名称' })
   await name.fill('  两位起点  ')
+  const libraryKey = 'kgstrata:subgraphs:v1:threekingdoms:3'
+  const stored = () => page.evaluate(key => localStorage.getItem(key), libraryKey)
+  const seed = value => page.evaluate(([key, raw]) => localStorage.setItem(key, raw), [libraryKey, value])
+  await seed('{broken')
+  await tap('保存')
+  assert.match(await panel.getByRole('alert').innerText(), /存储/)
+  assert.equal(await stored(), '{broken')
+  const unknown = [{ name: '未来', snapshot: { version: 2, extra: ['untouched'] } }, null, { snapshot: {} }]
+  await seed(JSON.stringify(unknown))
   await page.evaluate(() => {
     const write = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
@@ -372,7 +388,10 @@ async function checkSubgraph() {
   await tap('保存')
   assert.match(await panel.getByRole('alert').innerText(), /存储/)
   assert.equal(await panel.locator('.sg-item').count(), 0)
+  assert.equal(await stored(), JSON.stringify(unknown))
   await tap('保存')
+  assert.match(await panel.getByRole('status').innerText(), /已保留/)
+  assert.deepEqual(JSON.parse(await stored()).slice(1), unknown)
   await panel.locator('[title="两位起点"]').waitFor()
   const keys = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kgstrata:')))
   assert.deepEqual(keys, ['kgstrata:subgraphs:v1:threekingdoms:3'])
@@ -395,9 +414,47 @@ async function checkSubgraph() {
   if (image) assert.ok(image.count > 100 && image.ink > 0, '子图恢复后画布为空')
   await snapshot(page, '1280-subgraph-restored')
   await tap('我的子图')
+  const exportGraph = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'), tap('导出 JSON')])
+    const chunks = []
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk)
+    return JSON.parse(Buffer.concat(chunks).toString())
+  }
+  const original = await exportGraph()
+  const archive = await stored()
+  const upload = async raw => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap('导入 JSON')])
+    await chooser.setFiles({ name: 'graph.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
+  }
+  for (const [raw, message] of [
+    ['{bad', 'JSON 已损坏'],
+    [' '.repeat(512 * 1024 + 1), '文件过大'],
+    ['null', '格式无效'],
+    ['[]', '格式无效'],
+    ['123', '格式无效'],
+    [JSON.stringify({ ...original, version: 2 }), '版本'],
+    [JSON.stringify({ ...original, dataset: 'shop:2' }), '不匹配'],
+    [JSON.stringify({ ...original, roots: [] }), '格式无效'],
+    [JSON.stringify({ ...original, excluded: ['unknown'] }), '找不到'],
+  ]) {
+    await upload(raw)
+    await panel.getByRole('alert').filter({ hasText: message }).waitFor()
+    assert.deepEqual(await exportGraph(), original)
+    assert.equal(await stored(), archive)
+  }
+  await tap('返回探索')
+  await tap('新建子图')
+  await tap('我的子图')
+  const json = JSON.stringify(original)
+  await upload(json + ' '.repeat(512 * 1024 - Buffer.byteLength(json)))
+  await panel.getByRole('searchbox').waitFor()
+  assert.deepEqual(await members(), snapshotRows)
+  assert.equal(await stored(), archive)
+  await tap('我的子图')
   await tap('删除 两位起点')
   await tap('确认删除')
   await panel.getByText('暂无已保存的子图').waitFor()
+  assert.deepEqual(JSON.parse(await stored()), unknown)
   await tap('返回探索')
   assert.deepEqual(await members(), snapshotRows)
   await page.getByRole('tab', { name: '全景' }).tap()
@@ -803,6 +860,9 @@ try {
   const restored = await pixels(light, true)
   if (restored) assert.ok(restored.count > 100, '上下文还原后首帧为空')
   else console.warn('没有 WEBGL_lose_context，跳过上下文恢复检查')
+  await light.getByRole('tab', { name: 'Audit' }).click()
+  await light.locator('.kgs-audit').waitFor()
+  assert.equal(await light.locator('.shop-path').count(), 0)
   await light.close()
   assert.deepEqual(errors, [])
   console.log('check:demo 通过')

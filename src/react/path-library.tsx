@@ -16,12 +16,11 @@ export interface PathLibraryOptions {
   shareUrl: string
 }
 
-function read(key: string): PathBookmark[] {
-  const raw = localStorage.getItem(key)
-  if (!raw) return []
+function read(key: string) {
+  const raw = localStorage.getItem(key) ?? '[]'
   const items: unknown = JSON.parse(raw)
-  if (!Array.isArray(items) || items.length > LIMIT || !items.every(isPathBookmark)) throw Error('Invalid bookmarks')
-  return items
+  if (!Array.isArray(items)) throw Error('Invalid bookmarks')
+  return { all: items, valid: items.filter(isPathBookmark) }
 }
 
 // 类型多选是集合。存储和分享保留勾选顺序，但不同勾选顺序不应产生两份收藏。
@@ -36,6 +35,12 @@ export function usePathLibrary(s: Strata | null, { storageKey, shareUrl }: PathL
   const t = useText(s)
   const layout = useStrataState(s, 'layout')
   const [items, setItems] = useState<PathBookmark[]>([])
+  const [mixed, setMixed] = useState(false)
+  function loadItems(key: string) {
+    const { all, valid } = read(key)
+    setItems(valid)
+    setMixed(valid.length !== all.length)
+  }
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [link, setLink] = useState('')
@@ -52,7 +57,7 @@ export function usePathLibrary(s: Strata | null, { storageKey, shareUrl }: PathL
 
   useEffect(() => {
     const load = () => {
-      try { setItems(read(storageKey)) } catch { setItems([]) }
+      try { loadItems(storageKey) } catch { setItems([]); setMixed(false) }
     }
     const sync = (e: StorageEvent) => { if (!e.key || e.key === storageKey) load() }
     load()
@@ -100,13 +105,17 @@ export function usePathLibrary(s: Strata | null, { storageKey, shareUrl }: PathL
     setNotice('')
     try {
       const id = identity(item)
-      const next = read(storageKey).filter(v => identity(v) !== id)
+      const { all, valid } = read(storageKey)
+      const skipped = all.length - valid.length
+      setMixed(skipped > 0)
+      const next = all.filter(v => !isPathBookmark(v) || identity(v) !== id)
       if (!remove) {
-        if (next.length >= LIMIT) return setNotice(t('ui.saved-full', { n: LIMIT }))
+        if (next.length - skipped >= LIMIT) return setNotice(t('ui.saved-full', { n: LIMIT }))
         next.unshift(item)
       }
       localStorage.setItem(storageKey, JSON.stringify(next))
-      setItems(next)
+      setItems(next.filter(isPathBookmark))
+      if (skipped && !open) setNotice(t('ui.saved-skipped'))
     } catch { setNotice(t('ui.saved-storage')) }
   }
   async function copy() {
@@ -162,12 +171,13 @@ export function usePathLibrary(s: Strata | null, { storageKey, shareUrl }: PathL
       disabled={!s || !!layout?.pending} onClick={() => {
         close()
         if (!open) {
-          try { setItems(read(storageKey)); setOpen(true) } catch { setNotice(t('ui.saved-storage')) }
+          try { loadItems(storageKey); setOpen(true) } catch { setNotice(t('ui.saved-storage')) }
         }
       }}>
       <Library size={17} />{items.length > 0 && <span>{items.length}</span>}
     </button>
     {(notice || open || link) && <div className="kgs-panel kgs-saved-popover">
+      {open && mixed && <p role="status">{t('ui.saved-skipped')}</p>}
       {notice && <p role="status">{notice}</p>}
       {(open || link) && <div className="kgs-saved-heading">
         <strong>{link ? share : title}</strong>

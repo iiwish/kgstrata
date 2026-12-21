@@ -40,23 +40,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - run: pnpm check:bundlers
+      - shell: bash
+        timeout-minutes: 25
+        run: pnpm check:bundlers 2>&1 | tee bundlers.log
+      - uses: actions/upload-artifact@v7
+        if: failure() || cancelled()
+        with:
+          name: bundler-logs
+          path: bundlers.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   types-compat:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm

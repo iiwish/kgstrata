@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { auditMappings, type MappingAudit } from '../src/headless'
+import { auditMappings, compareOntologyPath, type MappingAudit } from '../src/headless'
 import { StrataError } from '../src/locale'
 import type { RelationSpec, StrataData } from '../src/types'
 import { panorama, layered } from '../demo/src/data'
@@ -212,4 +212,20 @@ describe('auditMappings', () => {
     // 结果是纯 JSON：可以原样存下来
     expect(JSON.parse(JSON.stringify(a))).toEqual(a)
   })
+})
+
+it('路径对照按行进方向取最短路径，保留并列项和各类缺口', () => {
+  const audit = auditMappings(panorama('en'))
+  for (const path of [[], ['c:order']]) expect(compareOntologyPath(path, audit)).toEqual([])
+  const segments = compareOntologyPath(['c:review', 'c:order', 'c:review', 'c:review', 'unknown', 'c:order', 'c:coupon', 'c:promotion'], audit)
+  expect(segments.map(s => s.status)).toEqual(['joined', 'joined', 'missing', 'missing', 'missing', 'unreachable', 'unmapped'])
+  const [a, b] = segments
+  expect(a.paths).toHaveLength(2)
+  expect(a.selected).toBe(a.paths[0])
+  expect(b.sourceNodes).toEqual(a.targetNodes)
+  expect(b.targetNodes).toEqual(a.sourceNodes)
+  expect(b.selected!.nodes).toEqual(a.selected!.nodes.toReversed())
+  expect(b.selected!.joins).toEqual(a.selected!.joins.toReversed())
+  for (const gap of segments.slice(2)) expect(gap.selected).toBeNull()
+  expect(compareOntologyPath(['c:cart', 'c:cart_item'], audit)[0].selected?.hops).toBe(0)
 })

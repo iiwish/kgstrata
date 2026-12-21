@@ -14,6 +14,7 @@ peer 依赖接受 React 18 和 19，实测过 18.3 和 19。
 |---|---|---|
 | `kgstrata/react` | `<StrataCanvas>`、provider、hooks、核心的面板 | 不带 |
 | `kgstrata/react/path` | `<PathList>` | 不带 |
+| `kgstrata/react/audit` | `<AuditPanel>`、`auditItems` | 不带 |
 | `kgstrata/react/diff` | `<DiffPanel>`、`changesByLayer` | 带（经由 `kgstrata/diff`） |
 | `kgstrata/react/styles.css` | 可选的面板样式 | — |
 
@@ -46,7 +47,7 @@ export function Graph({ data }: { data: StrataData }) {
 | Prop | 类型 | 含义 |
 |---|---|---|
 | `data` | `StrataData \| null \| undefined` | 引用变了才交给 `setData`。只建一次或者用 `useMemo`；每次渲染都新造一个对象，就每次渲染都重新布局。 |
-| `options` | `StrataOptions` | 创建时读。之后 `locale`、`messages`、`theme`、`labels`、`colorBy` 跟着属性走（见[改选项](#改选项)）；其他的只读一次，要换就换组件的 `key` 重建。 |
+| `options` | `StrataOptions` | 创建时读。之后 `locale`、`messages`、`theme`、`labels`、`colorBy`、`idleRotate` 跟着属性走（见[改选项](#改选项)）；其他的只读一次，要换就换组件的 `key` 重建。 |
 | `plugins` | `readonly StrataPlugin[]` | 创建后、第一次 `setData` 之前按顺序装上。也只读一次。 |
 | `onReady` | `(strata, apis) => void \| (() => void)` | 创建好以后调。`apis` 是各插件的接口，顺序和 `plugins` 一样。可以返回一个清理函数，销毁前调。 |
 | `onIssues` | `(issues: DataIssue[]) => void` | 每次 `setData` 之后调，没有问题也调（给空数组）。 |
@@ -61,6 +62,10 @@ export function Graph({ data }: { data: StrataData }) {
 | `onFocus` | `(layer: string \| null) => void` | `focus` |
 | `onHero` | `(hero: HeroInfo) => void` | `hero` |
 | `onLayers` | `(layers: LayerInfo[]) => void` | `layers` |
+| `onColorBy` | `(value: StrataEvents['colorBy']) => void` | `colorBy` |
+| `onExplore` | `(value: StrataEvents['explore']) => void` | `explore` |
+| `onSubgraph` | `(value: StrataEvents['subgraph']) => void` | `subgraph` |
+| `onOverlap` | `(value: StrataEvents['overlap']) => void` | `overlap` |
 | `onExpanded` | `(ids: string[]) => void` | `expanded` |
 | `onContextLost`、`onContextRestored` | `() => void` | `contextlost`、`contextrestored` |
 | `onLocale` | `(locale: Locale) => void` | `locale` |
@@ -81,6 +86,7 @@ React 严格模式下，开发时会挂载两次：组件创建、销毁、再�
 | `theme` | `setTheme(theme)` | `setTheme({})`（`DARK`） |
 | `labels` | `setLabels(labels)` | `setLabels({})` |
 | `colorBy` | `setColorBy(colorBy)` | `setColorBy({})` |
+| `idleRotate` | `setIdleRotate(idleRotate)` | `setIdleRotate(true)`（`reducedMotion` 开启时始终停转） |
 
 按内容比，不按引用：内联写 `options={{ theme: { scheme: 'light' } }}` 不会每次渲染都调 `setTheme`。首次挂载不调（创建时已经用了这些选项），严格模式的两次挂载也不调。只有属性变了才调：如果面板或 `setView` 中间改过同一样东西（语言菜单调了 `setLocale`、恢复视图带回了 `colorBy`），属性不会把它改回去，直到属性自己的值再变。
 
@@ -181,6 +187,8 @@ const PLUGINS = [pathPlugin()] as const
 | `offset` | `[number, number]` | 离指针多远（px），缺省 `[16, 14]`。 |
 
 ### `<NodeSearch>`
+
+`kgstrata/react` 导出 `NodeSearchProps` 和 `NodeLensProps`，两者都是 `PanelProps` 的别名。
 
 在全景的 `<StrataCanvas>` 中放入 `<NodeSearch />`。可按名称、id、图层、分组或父节点搜索，再按层筛选。按 Ctrl+K、Cmd+K 或 / 聚焦搜索框，上下键选择，Enter 定位，Escape 关闭。连续定位后，返回箭头恢复第一次定位前的视图。超过 `childLimit` 的结果标明原因且不可选。自定义控件可调用 [searchNodes 和 locateNode](api.zh-CN.md)。
 

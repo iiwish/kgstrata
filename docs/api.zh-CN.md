@@ -268,7 +268,7 @@ if (saved) strata.restoreSubgraph(saved)
 | `'hide'` | 隐藏选中节点和在子图内与剩余起点断开的分支。若移除了所有起点，剩余节点成为起点；不能一次隐藏全部成员。`excluded` 不参与后续扩展，可按 id 重新添加。 |
 | `'reset'` / `'undo'` | 新建空子图、撤销编辑（最多 20 步）。`canUndo` 表示能否撤销。 |
 
-`Subgraph.groups` 最多包含 6 个非空、成员互不重叠的分组。每个 `SubgraphGroup` 包含唯一的组名（最多 16 个 UTF-16 码元）、可选的标注（最多 36 个）、不重复的整数色号 `color`（`subgraphColors(strata.theme)` 的下标 0–5）和成员 id 数组。文本须为非空单行，首尾无空白。有分组时未分组成员使用主题中性色，不改变源数据和全景配色。
+`Subgraph.groups` 最多包含 6 个非空、成员互不重叠的分组。每个 `SubgraphGroup` 包含唯一的组名（最多 32 个 UTF-16 码元）、可选的标注（最多 80 个）、不重复的整数色号 `color`（`subgraphColors(strata.theme)` 的下标 0–5）和成员 id 数组。文本须为非空单行，首尾无空白。有分组时未分组成员使用主题中性色，不改变源数据和全景配色。
 
 `saveSubgraph()` 返回独立的 `SubgraphBookmark`（空图返回 `null`）。版本 1 保存 `nodes`、`roots`、`selected`、`excluded`、隐藏层 `hidden`、展开节点 `expanded`、可选的分组 `groups` 和排布 `placement`，不含业务属性、镜头或撤销历史。`placement.mode` 为 `free` 或 `layered`，`positions` 按 `nodes` 顺序保存每个节点的平面坐标 `[x, z]`（有限数，绝对值不超过 10000），`pinned` 保存固定节点 id。没有 `placement` 的书签以分层模式打开。
 
@@ -285,7 +285,7 @@ if (saved) strata.restoreSubgraph(saved)
 | `showStats` | 默认 `true`。控制页眉的图层、节点和关系总数，不影响各层标记。 |
 | `showLegend` | 默认 `true`。关闭后隐藏组名、成员数和标注，保留分组配色。 |
 
-导出设置只影响此次图片，不修改镜头、布局或撤销历史，也不写入书签。分享链接以 `#kg-subgraph=` 片段携带书签，接收方用相同数据集打开，无需本地收藏。链接包含节点和图层标识符、分组名和标注，即使在图片中隐藏图例也会分享这些信息。超过 16384 个字符时可改用图片分享。
+导出设置只影响此次图片，不修改镜头、布局或撤销历史，也不写入书签。分享链接以 `#kg-subgraph=` 片段携带书签，接收方用相同数据集打开，无需本地收藏。链接包含节点和图层标识符、分组名和标注，即使在图片中隐藏图例也会分享这些信息。超过 16,384 个字符时，在「我的子图」点「导出 JSON」。文件包含同样的 ID、分组和备注，以及数据集和层数标识。接收方在相同数据集和层数下点「导入 JSON」即可继续编辑。导入文件上限为 512 KiB。导入只替换当前视图，需另行保存才会写入本地收藏。
 
 ### 镜头
 
@@ -509,6 +509,21 @@ strata.setData(data) // 立刻画上，不算布局
 
 ## `kgstrata` 的其他导出
 
-除了 `Strata`，核心入口还导出插件契约（`Emitter`、`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`、`ModeHandle`、`FrameInfo`、`PlatePoint`、`StrataChange`、`StrataEvents`、`ViewSlot`、`Spotlight`），类型 `HeroInfo`、`HoverInfo`、`NodeInfo`、`SelectInfo`、`SelectSource`、`LayerInfo`、`LayoutInfo`、`LayoutProvider`、`ShotName`、`ShotOptions`、`Inset`、`PointerPosition`、`StrataOptions`、`StrataView`、`FitOptions`、`LabelOptions`、`LabelMode`，以及 [`kgstrata/headless`](headless.zh-CN.md) 的全部。
+除了 `Strata`，核心入口还导出插件契约（`Emitter`、`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`、`ModeHandle`、`FrameInfo`、`PlatePoint`、`StrataChange`、`StrataEvents`、`ViewSlot`、`Spotlight`），类型 `HeroInfo`、`HoverInfo`、`NodeInfo`、`SelectInfo`、`SelectSource`、`LayerInfo`、`LayoutInfo`、`LayoutProvider`、`ShotName`、`ShotOptions`、`Inset`、`PointerPosition`、`StrataOptions`、`StrataView`、`FitOptions`、`LabelOptions`、`LabelMode`、`OverlapInfo`、`NodeMatch`、`NodeSearchOptions`、`NodeDetails`、`NodeRelation`、`NodeExploration`、`ExplorationNode`、`ExplorationFilter`、`PathComparison`、`PathBookmark`、`Subgraph`、`SubgraphBookmark`、`SubgraphEdit`、`SubgraphGroup`、`SubgraphImageOptions`、`SubgraphPlacement`，函数 `isPathBookmark`、`isSubgraphBookmark`、`subgraphColors`，以及 [`kgstrata/headless`](headless.zh-CN.md) 的全部。
 
 模型、样式、渲染器、每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）不从这里导出：它们在 `kgstrata/internals`，给接管画面的插件用，**不受 semver 保护**（见 [plugins.zh-CN.md](plugins.zh-CN.md#kgstratainternals)）。
+
+## 本体路径与物理连接
+
+商城示例中，先安装 `auditPlugin()`，再用同一组上层节点 ID 计算和显示路径。插件同时点亮每段的首选路径与映射桥，用虚线标记走不通或缺映射的关系。未知节点或不足两个节点会清除选择。
+
+```ts
+import { auditPlugin } from 'kgstrata/audit'
+import { compareOntologyPath } from 'kgstrata/headless'
+
+const audit = strata.use(auditPlugin())
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+const segments = compareOntologyPath(nodes, audit.show()!)
+audit.select({ kind: 'path', nodes })
+audit.select(null)
+```

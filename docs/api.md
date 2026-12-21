@@ -268,7 +268,7 @@ if (saved) strata.restoreSubgraph(saved)
 | `'hide'` | Hide selected nodes and branches cut off from all remaining roots within the subgraph. If all roots are removed, remaining nodes become roots. Hiding every member is disabled. Nodes in `excluded` stay out of further expansions until explicitly added. |
 | `'reset'` / `'undo'` | Start empty or undo an edit (up to 20 steps). Check `canUndo` for availability. |
 
-`Subgraph.groups` holds up to six non-empty, disjoint groups. Each `SubgraphGroup` has a unique name (up to 16 UTF-16 units), an optional note (up to 36), a distinct integer `color` index into `subgraphColors(strata.theme)` (0–5) and an array of member ids. Text must be non-empty, trimmed and single-line. Ungrouped members use the theme's neutral colour while annotations are present. This does not change the source data or the panorama.
+`Subgraph.groups` holds up to six non-empty, disjoint groups. Each `SubgraphGroup` has a unique name (up to 32 UTF-16 units), an optional note (up to 80), a distinct integer `color` index into `subgraphColors(strata.theme)` (0–5) and an array of member ids. Text must be non-empty, trimmed and single-line. Ungrouped members use the theme's neutral colour while annotations are present. This does not change the source data or the panorama.
 
 `saveSubgraph()` returns a detached `SubgraphBookmark`, or `null` for an empty graph. Version 1 stores `nodes`, `roots`, `selected`, `excluded`, hidden layers (`hidden`), expanded parents (`expanded`), optional `groups` and `placement`, not attributes, camera or undo history. `placement.mode` is `free` or `layered`. Its `positions` array stores one plane coordinate pair `[x, z]` per member in `nodes` order (finite numbers, absolute value at most 10000); `pinned` stores fixed member ids. Bookmarks without `placement` open in layered mode.
 
@@ -285,7 +285,7 @@ if (saved) strata.restoreSubgraph(saved)
 | `showStats` | Defaults to `true`. Controls header totals for layers, nodes and edges, not individual layer captions. |
 | `showLegend` | Defaults to `true`. Hide group names, counts and notes without changing group colours. |
 
-These settings apply only to the image, not the live camera, layout, history or bookmark. The demo encodes the bookmark in a `#kg-subgraph=` fragment. Recipients need the same dataset but no local bookmarks. Links expose node and layer identifiers, group names and notes even when the image omits the legend. Use an image for URLs exceeding 16384 characters.
+These settings apply only to the image, not the live camera, layout, history or bookmark. The demo encodes the bookmark in a `#kg-subgraph=` fragment. Recipients need the same dataset but no local bookmarks. Links expose node and layer identifiers, group names and notes even when the image omits the legend. For URLs over 16,384 characters, choose My subgraphs → Export JSON. The file includes the same IDs, groups and notes plus the dataset and layer scope. Use Import JSON on the same dataset and layer count to resume editing. The import limit is 512 KiB. Import replaces the current view. Save separately to add a local bookmark.
 
 ### Camera
 
@@ -509,6 +509,21 @@ An injected layout is checked against the data (`checkLayout`). When the data ha
 
 ## Other exports of `kgstrata`
 
-Besides `Strata` the core entry exports the plugin contract (`Emitter`, `StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`, `ModeHandle`, `FrameInfo`, `PlatePoint`, `StrataChange`, `StrataEvents`, `ViewSlot`, `Spotlight`), the types `HeroInfo`, `HoverInfo`, `NodeInfo`, `SelectInfo`, `SelectSource`, `LayerInfo`, `LayoutInfo`, `LayoutProvider`, `ShotName`, `ShotOptions`, `Inset`, `PointerPosition`, `StrataOptions`, `StrataView`, `FitOptions`, `LabelOptions`, `LabelMode`, and everything in [`kgstrata/headless`](headless.md).
+Besides `Strata` the core entry exports the plugin contract (`Emitter`, `StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`, `ModeHandle`, `FrameInfo`, `PlatePoint`, `StrataChange`, `StrataEvents`, `ViewSlot`, `Spotlight`), the types `HeroInfo`, `HoverInfo`, `NodeInfo`, `SelectInfo`, `SelectSource`, `LayerInfo`, `LayoutInfo`, `LayoutProvider`, `ShotName`, `ShotOptions`, `Inset`, `PointerPosition`, `StrataOptions`, `StrataView`, `FitOptions`, `LabelOptions`, `LabelMode`, `OverlapInfo`, `NodeMatch`, `NodeSearchOptions`, `NodeDetails`, `NodeRelation`, `NodeExploration`, `ExplorationNode`, `ExplorationFilter`, `PathComparison`, `PathBookmark`, `Subgraph`, `SubgraphBookmark`, `SubgraphEdit`, `SubgraphGroup`, `SubgraphImageOptions`, `SubgraphPlacement`, the functions `isPathBookmark`, `isSubgraphBookmark`, `subgraphColors`, and everything in [`kgstrata/headless`](headless.md).
 
 It does not export the model, the styler, the renderer or the per-frame render types (`Looks`, `NodeLook`, `EdgeLook`, `BaseNode`, …). Those are in `kgstrata/internals`, for plugins that take over the frame, and are **not covered by semver** (see [plugins.md](plugins.md#kgstratainternals)).
+
+## Ontology paths and physical joins
+
+In the shop example, install `auditPlugin()` and use the same upper node IDs for computation and display. The plugin lights each first choice and its mapping bridges. Dashed relations indicate unreachable or unmapped steps. Unknown nodes or fewer than two nodes clear the selection.
+
+```ts
+import { auditPlugin } from 'kgstrata/audit'
+import { compareOntologyPath } from 'kgstrata/headless'
+
+const audit = strata.use(auditPlugin())
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+const segments = compareOntologyPath(nodes, audit.show()!)
+audit.select({ kind: 'path', nodes })
+audit.select(null)
+```

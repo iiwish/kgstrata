@@ -18,6 +18,8 @@ export function radiusFor(data: Resolved) {
 export class Expansion {
   /** 展开的节点（id，原样：包括数据里没有子节点的） */
   ids: Set<string>
+  // 仅换数据时递增，换色板时仍可使用原搜索文本。
+  dataRevision = 0
   /** 整理过的数据：什么都不丢的那一份。展开、收起都从它重新生成要画的图 */
   normal: Normalized | null = null
   /** 全部收起时的那张图，和它的布局：展开只在这份布局上添子节点 */
@@ -34,6 +36,7 @@ export class Expansion {
 
   /** 换了数据：收起时的图（project(normal)）和它的布局都是调用方算好的（布局可能是在 worker 里算的） */
   load(normal: Normalized, collapsed: Resolved, layout: StrataLayout) {
+    this.dataRevision++
     this.normal = normal
     this.collapsed = collapsed
     this.baseLayout = layout
@@ -78,10 +81,13 @@ export class Expansion {
 }
 
 /** 按现在展开的节点重建全景的模型和样式 */
-export function rebuildModel(c: Core) {
-  const g = c.expansion.graph()
-  if (!g) return
-  c.model = buildModel(g.data, g.layout, c.theme, c.colorBy)
+export function rebuildModel(c: Core, prepared?: NonNullable<Core['model']>) {
+  if (!prepared) {
+    const g = c.expansion.graph()
+    if (!g) return
+    prepared = buildModel(g.data, g.layout, c.theme, c.colorBy)
+  }
+  c.model = prepared
   c.styler = new Styler(c.model, c.labels)
   c.stale = false
 }

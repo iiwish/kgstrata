@@ -95,6 +95,25 @@ importers:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.11)
 
+  examples/from-ddl:
+    dependencies:
+      kgstrata:
+        specifier: workspace:*
+        version: link:../..
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
+    devDependencies:
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.11)
+
   examples/plugin:
     dependencies:
       kgstrata:
