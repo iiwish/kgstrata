@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Compare ontology paths and joins.** Use `compareOntologyPath` from `kgstrata/headless` to inspect the shortest foreign-key joins for each step. The shop demo highlights the joins and their mappings and marks unreachable or unmapped steps with dashed lines.
+- **Editable subgraph files.** In the demo, use My subgraphs to export JSON and resume editing on the same dataset and layer count. Files include positions, pins, groups and notes. Imports accept up to 512 KiB.
+- **DDL example.** [From DDL](examples/from-ddl) builds a physical layer from `CREATE TABLE` statements and shows how to add concepts and mappings.
+- `<StrataCanvas>` accepts `onColorBy`, `onExplore` and `onSubgraph` event handlers.
+
+### Changed
+
+- Node search reuses its index across queries. Restoring a path or subgraph bookmark reuses the graph projection prepared during validation.
+- Release builds run the Chromium demo check before publishing. CI limits check durations and retains logs for failed or cancelled bundler and type compatibility checks.
+
+### Fixed
+
+- `usePathLibrary` preserves both paths and subgraphs when updating a mixed bookmark library.
+- `<StrataCanvas>` applies changes to `options.idleRotate` without a remount.
+- Long group names fit the legend in exported subgraph PNGs.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
