@@ -22,9 +22,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -58,6 +58,8 @@ jobs:
       - run: pnpm check:pack
       - run: pnpm build:demo
       - run: pnpm build:examples
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm check:demo
       # prepublishOnly 会再跑一遍 pnpm build 和 pnpm check:pack
       - run: pnpm publish --no-git-checks --provenance
         env:
