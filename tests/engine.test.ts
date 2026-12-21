@@ -910,6 +910,24 @@ describe('映射审计插件', async () => {
     return { s, audit, data }
   }
 
+  it('路径对照点亮两层、桥和缺口，清除后恢复', () => {
+    const { s, audit } = setup()
+    audit.show()
+    const nodes = ['c:customer', 'c:order', 'c:coupon', 'c:promotion']
+    audit.select({ kind: 'path', nodes })
+    const looks = frame(s)
+    const join = edge(s, 'tbl:orders|fk|tbl:customers')
+    expect(looks.edges[join].flow).toBeGreaterThan(0)
+    for (const id of [...nodes, 'tbl:orders', 'tbl:customers']) expect(looks.nodes[node(s, id)].intensity).toBeGreaterThan(1)
+    const bridge = modeOf(s)!.model.base.edges.findIndex(e => e.kind === 'cross' && [e.s, e.t].includes(node(s, 'c:customer')) && [e.s, e.t].includes(node(s, 'tbl:customers')))
+    expect(looks.edges[bridge].intensity).toBeGreaterThan(1)
+    for (const id of ['c:coupon||c:order', 'c:promotion||c:coupon']) expect(looks.edges[edge(s, id)]).toMatchObject({ dash: true, colorA: C.gap })
+    audit.select(null)
+    expect(frame(s).edges[join].flow).toBe(0)
+    audit.select({ kind: 'path', nodes: ['c:customer', 'unknown'] })
+    expect(audit.selected).toBeNull()
+  })
+
   it('show 审计 strata 现在的数据、接管画面；exit 交还', () => {
     const { s, audit, data } = setup()
     const seen: string[] = []

@@ -19,9 +19,9 @@ import { hasLocalizedText, project } from '../resolve.js'
 import { Styler, type StyleState } from '../styler.js'
 import type { Theme } from '../theme.js'
 import type { EdgeLook, Looks, StrataLayout } from '../types.js'
-import { auditMappings, type AuditOptions, type JoinAudit, type MappingAudit, type RelationAudit } from './compute.js'
+import { auditMappings, compareOntologyPath, type AuditOptions, type JoinAudit, type MappingAudit, type RelationAudit } from './compute.js'
 
-export { auditMappings, type AuditOptions, type JoinAudit, type JoinPath, type MappingAudit, type RelationAudit } from './compute.js'
+export { auditMappings, compareOntologyPath, type OntologySegment, type AuditOptions, type JoinAudit, type JoinPath, type MappingAudit, type RelationAudit } from './compute.js'
 
 // 装了审计插件，视图状态里多一项 audit
 declare module '../engine/types.js' {
@@ -32,10 +32,9 @@ declare module '../engine/types.js' {
 }
 
 /** Something the audit reports: an upper relation, a lower join, or a node (`id` as in `MappingAudit`). */
-export interface AuditTarget {
-  kind: 'relation' | 'join' | 'node'
-  id: string
-}
+export type AuditTarget =
+  | { kind: 'relation' | 'join' | 'node'; id: string }
+  | { kind: 'path'; nodes: readonly string[] }
 
 /** Options of `audit.show()`: those of `auditMappings` (the language follows the instance). */
 export type AuditShowOptions = Omit<AuditOptions, 'locale'>
@@ -125,6 +124,7 @@ interface Lit {
   edges: Set<number>
   path: Set<number>
   /** 被选中的“那一个”：选关系时是它的两端，选外键时是它的两张表，选节点时是它自己 */
+  gaps: Set<number>
   core: Set<number>
 }
 
@@ -233,7 +233,7 @@ function install(ctx: StrataContext): AuditApi {
     if (!st) return
     const next = target && known(st, target) ? target : null
     if (same(st.selected, next)) return
-    st.selected = next
+    st.selected = copyTarget(next)
     st.lit = next ? litOf(st, next) : null
     ctx.invalidate?.()
     events.emit('select', next)
@@ -253,7 +253,7 @@ function install(ctx: StrataContext): AuditApi {
   // 审计按全部收起来算、也这么画：审计时展开、收起不改画面，交还时全景再按新的展开状态重建
   ctx.onExpand(() => !!state && !!handle?.active)
   ctx.registerView<{ selected: AuditTarget | null } | null>('audit', {
-    get: () => (state && handle?.active ? { selected: state.selected ? { ...state.selected } : null } : null),
+    get: () => (state && handle?.active ? { selected: copyTarget(state.selected) } : null),
     set: (v) => {
       if (v && state && handle?.active) choose(v.selected, true)
     },
@@ -270,7 +270,7 @@ function install(ctx: StrataContext): AuditApi {
       return state?.audit ?? null
     },
     get selected() {
-      return state?.selected ? { ...state.selected } : null
+      return copyTarget(state?.selected ?? null)
     },
     select: (target) => choose(target, true),
     shot,
@@ -349,9 +349,21 @@ function install(ctx: StrataContext): AuditApi {
   }
 }
 
-const same = (a: AuditTarget | null, b: AuditTarget | null) => a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id)
+function copyTarget(t: AuditTarget | null): AuditTarget | null {
+  return t?.kind === 'path' ? { kind: 'path', nodes: [...t.nodes] } : t && { ...t }
+}
+
+function same(a: AuditTarget | null, b: AuditTarget | null) {
+  if (!a || !b) return a === b
+  if (a.kind === 'path' && b.kind === 'path') return a.nodes.length === b.nodes.length && a.nodes.every((id, i) => id === b.nodes[i])
+  return a.kind !== 'path' && b.kind !== 'path' && a.kind === b.kind && a.id === b.id
+}
 
 function known(st: AuditState, t: AuditTarget): boolean {
+  if (t.kind === 'path') return Array.isArray(t.nodes) && t.nodes.length > 1 && t.nodes.every(id => {
+    const i = st.model.index.get(id)
+    return i !== undefined && st.model.base.nodes[i].layer === st.upper
+  })
   if (t.kind === 'relation') return st.relations.has(t.id)
   if (t.kind === 'join') return st.joins.has(t.id)
   const i = st.model.index.get(t.id)
@@ -361,7 +373,7 @@ function known(st: AuditState, t: AuditTarget): boolean {
 /** 选中一项时牵涉到的节点和边 */
 function litOf(st: AuditState, t: AuditTarget): Lit | null {
   const m = st.model
-  const lit: Lit = { nodes: new Set(), edges: new Set(), path: new Set(), core: new Set() }
+  const lit: Lit = { nodes: new Set(), edges: new Set(), path: new Set(), core: new Set(), gaps: new Set() }
   const node = (id: string, core = false) => {
     const i = m.index.get(id)
     if (i === undefined) return -1
@@ -393,6 +405,28 @@ function litOf(st: AuditState, t: AuditTarget): Lit | null {
     }
   }
 
+  if (t.kind === 'path') {
+    if (!known(st, t)) return null
+    for (const segment of compareOntologyPath(t.nodes, st.audit)) {
+      const a = node(segment.source, true)
+      const b = node(segment.target, true)
+      if (segment.relationId === null) continue
+      edge(segment.relationId)
+      const p = segment.selected
+      if (p) {
+        mapping(a, node(p.nodes[0]))
+        mapping(b, node(p.nodes[p.nodes.length - 1]))
+        for (const id of p.nodes) node(id)
+        for (const id of p.joins) edge(id, true)
+      } else {
+        const e = st.edgeOf.get(segment.relationId)
+        if (e !== undefined) lit.gaps.add(e)
+        for (const id of segment.sourceNodes) mapping(a, node(id))
+        for (const id of segment.targetNodes) mapping(b, node(id))
+      }
+    }
+    return lit
+  }
   if (t.kind === 'relation') {
     const r = st.relations.get(t.id)
     if (!r) return null
@@ -515,6 +549,7 @@ function looksOf(st: AuditState, time: number): Looks {
     if (any && on) {
       const path = lit!.path.has(i)
       if (e.kind === 'cross') paint(o, theme.accent, 0.42, 0.9, false)
+      else if (lit!.gaps.has(i)) paint(o, colors.gap, 0.95, 1.6, true)
       else if (k === Line.Gap || k === Line.Weak) paint(o, k === Line.Gap ? colors.gap : colors.weak, 0.95, 1.6, k === Line.Gap && e.kind === 'intra' && m.base.nodes[e.s].layer === st.upper)
       else paint(o, theme.accent, path ? 0.9 : 0.7, path ? 1.6 : 1.2, false)
       o.intensity = 1.3

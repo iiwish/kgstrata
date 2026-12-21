@@ -226,3 +226,7 @@ stageOf({ radii: [26, 20], mix: [1, 0] })
 
 - 注入的布局要是同一份数据的：位置按节点的 id 找，层按下标对。
 - `StrataLayout` 里的下标（`layer`、`group`、`blocks`）都是对你传进去的那份 `Resolved` 说的，不是 id。
+
+### 路径上下对照
+
+`compareOntologyPath(upperPath, audit)` 返回 `OntologySegment[]`，每对相邻节点一段，空路径和单节点返回空数组。优先取审计顺序中第一条正向关系，其次取第一条反向关系并反转节点和外键顺序。重复节点也按此规则查自环。没有关系时为 `missing`，其余沿用 `joined`、`unreachable`、`unmapped`。`sourceNodes` 和 `targetNodes` 是两端的映射候选，`selected` 是等长最短路径 `paths` 的首项，缺口为 null。每段独立选择，相邻段在同一本体节点可能落到不同表。

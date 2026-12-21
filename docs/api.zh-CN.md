@@ -512,3 +512,18 @@ strata.setData(data) // 立刻画上，不算布局
 除了 `Strata`，核心入口还导出插件契约（`Emitter`、`StrataPlugin`、`StrataContext`、`StrataOverlay`、`StrataMode`、`ModeHandle`、`FrameInfo`、`PlatePoint`、`StrataChange`、`StrataEvents`、`ViewSlot`、`Spotlight`），类型 `HeroInfo`、`HoverInfo`、`NodeInfo`、`SelectInfo`、`SelectSource`、`LayerInfo`、`LayoutInfo`、`LayoutProvider`、`ShotName`、`ShotOptions`、`Inset`、`PointerPosition`、`StrataOptions`、`StrataView`、`FitOptions`、`LabelOptions`、`LabelMode`、`OverlapInfo`、`NodeMatch`、`NodeSearchOptions`、`NodeDetails`、`NodeRelation`、`NodeExploration`、`ExplorationNode`、`ExplorationFilter`、`PathComparison`、`PathBookmark`、`Subgraph`、`SubgraphBookmark`、`SubgraphEdit`、`SubgraphGroup`、`SubgraphImageOptions`、`SubgraphPlacement`，函数 `isPathBookmark`、`isSubgraphBookmark`、`subgraphColors`，以及 [`kgstrata/headless`](headless.zh-CN.md) 的全部。
 
 模型、样式、渲染器、每帧画的样子（`Looks`、`NodeLook`、`EdgeLook`、`BaseNode`……）不从这里导出：它们在 `kgstrata/internals`，给接管画面的插件用，**不受 semver 保护**（见 [plugins.zh-CN.md](plugins.zh-CN.md#kgstratainternals)）。
+
+## 本体路径与物理连接
+
+商城示例中，先安装 `auditPlugin()`，再用同一组上层节点 ID 计算和显示路径。插件同时点亮每段的首选路径与映射桥，用虚线标记走不通或缺映射的关系。未知节点或不足两个节点会清除选择。
+
+```ts
+import { auditPlugin } from 'kgstrata/audit'
+import { compareOntologyPath } from 'kgstrata/headless'
+
+const audit = strata.use(auditPlugin())
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+const segments = compareOntologyPath(nodes, audit.show()!)
+audit.select({ kind: 'path', nodes })
+audit.select(null)
+```

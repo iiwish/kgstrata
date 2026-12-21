@@ -221,10 +221,9 @@ Clicking a node on the map selects it; clicking it again or clicking empty space
 | `on(event, cb)` | `() => void` | `enter` with the `MappingAudit` (also after `setTheme`), `exit` with `null`, `select` with the new `AuditTarget \| null` (list, map click or `select`). |
 
 ```ts
-interface AuditTarget {
-  kind: 'relation' | 'join' | 'node'
-  id: string   // RelationAudit.id, JoinAudit.id, or a node id of the two audited layers
-}
+type AuditTarget =
+  | { kind: 'relation' | 'join' | 'node'; id: string }
+  | { kind: 'path'; nodes: readonly string[] }
 ```
 
 `auditColors(scheme?)` returns `{ gap, weak }` as the audit draws them, for building your own panel. Pass the theme (`auditColors(strata.theme)`) or `'dark' | 'light'`; it follows `theme.diffScheme`. The React `AuditPanel` does this. `kgstrata/audit` also re-exports `auditMappings` and its types.

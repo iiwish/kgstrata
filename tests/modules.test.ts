@@ -168,6 +168,8 @@ describe('引入闭包', () => {
       expect(packages.filter((p) => p.startsWith('@kgdiff/')), entry).toEqual([])
       expect(files.filter((f) => f.startsWith(`${ROOT}path/`) || f.startsWith(`${ROOT}diff/`)), entry).toEqual([])
     }
+    expect(closure('headless.ts').files).toContain(`${ROOT}audit/compute.ts`)
+    expect(closure('engine/index.ts').files.filter(f => f.startsWith(`${ROOT}audit/`))).toEqual([])
     expect(closure('react/audit.tsx').files).toContain(`${ROOT}audit/index.ts`)
   })
 

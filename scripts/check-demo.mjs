@@ -233,6 +233,13 @@ async function checkLens() {
 
 async function checkDetails() {
   const page = await open(1280, 800, 'lang=en&data=shop', 'reduce')
+  await page.getByRole('tab', { name: 'Audit' }).click()
+  const compare = page.getByRole('button', { name: 'Compare ontology and joins' })
+  await compare.click()
+  assert.deepEqual(await page.locator('.shop-path li').allTextContents(), ['Customer → Order · customers → orders', 'Order → Coupon · Unreachable', 'Coupon → Promotion · Unmapped'])
+  await compare.click()
+  assert.equal(await page.locator('.shop-path li').count(), 0)
+  await page.getByRole('tab', { name: 'Overview' }).click()
   await page.keyboard.press('Control+k')
   const input = page.locator('.kgs-search input')
   await input.fill('orders')

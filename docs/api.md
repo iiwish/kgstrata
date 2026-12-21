@@ -512,3 +512,18 @@ An injected layout is checked against the data (`checkLayout`). When the data ha
 Besides `Strata` the core entry exports the plugin contract (`Emitter`, `StrataPlugin`, `StrataContext`, `StrataOverlay`, `StrataMode`, `ModeHandle`, `FrameInfo`, `PlatePoint`, `StrataChange`, `StrataEvents`, `ViewSlot`, `Spotlight`), the types `HeroInfo`, `HoverInfo`, `NodeInfo`, `SelectInfo`, `SelectSource`, `LayerInfo`, `LayoutInfo`, `LayoutProvider`, `ShotName`, `ShotOptions`, `Inset`, `PointerPosition`, `StrataOptions`, `StrataView`, `FitOptions`, `LabelOptions`, `LabelMode`, `OverlapInfo`, `NodeMatch`, `NodeSearchOptions`, `NodeDetails`, `NodeRelation`, `NodeExploration`, `ExplorationNode`, `ExplorationFilter`, `PathComparison`, `PathBookmark`, `Subgraph`, `SubgraphBookmark`, `SubgraphEdit`, `SubgraphGroup`, `SubgraphImageOptions`, `SubgraphPlacement`, the functions `isPathBookmark`, `isSubgraphBookmark`, `subgraphColors`, and everything in [`kgstrata/headless`](headless.md).
 
 It does not export the model, the styler, the renderer or the per-frame render types (`Looks`, `NodeLook`, `EdgeLook`, `BaseNode`, …). Those are in `kgstrata/internals`, for plugins that take over the frame, and are **not covered by semver** (see [plugins.md](plugins.md#kgstratainternals)).
+
+## Ontology paths and physical joins
+
+In the shop example, install `auditPlugin()` and use the same upper node IDs for computation and display. The plugin lights each first choice and its mapping bridges. Dashed relations indicate unreachable or unmapped steps. Unknown nodes or fewer than two nodes clear the selection.
+
+```ts
+import { auditPlugin } from 'kgstrata/audit'
+import { compareOntologyPath } from 'kgstrata/headless'
+
+const audit = strata.use(auditPlugin())
+const nodes = ['c:customer', 'c:order', 'c:coupon']
+const segments = compareOntologyPath(nodes, audit.show()!)
+audit.select({ kind: 'path', nodes })
+audit.select(null)
+```

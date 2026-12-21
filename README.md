@@ -20,7 +20,7 @@ Each layer is a graph with its own relations, and the layers are linked by a man
 - **[Custom subgraphs](docs/api.md#free-exploration-and-custom-subgraphs).** Expand selected nodes, prune branches, drag and pin members on an independent plane, and add coloured groups with notes. Restore a JSON bookmark or export a 2560 × 1440 PNG. The demo includes local saves and share links.
 - **Path replay** (plugin). A question walks through the ontology and down into the tables, step by step.
 - **Version comparison** (plugin). Semantic diff of two versions with [kgdiff](https://github.com/iiwish/kgdiff): added, removed, renamed, merged, re-mapped. Replayable.
-- **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel.
+- **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel. In the shop demo, open Audit → Compare ontology and joins to see shortest joins and gaps for each step.
 - **React components.** `<StrataCanvas>`, hooks and panels (layer list, hero slider, path list, diff panel, audit panel).
 - **Per-instance language and theme.** English and Simplified Chinese; every theme colour can be overridden. A dark theme and a light one (ink on paper).
 - **Names in several languages.** Node, layer, group and relation names can be given per language and follow `setLocale` without a new layout.
@@ -176,10 +176,6 @@ Full reference: [docs/data.md](docs/data.md).
 - Needs WebGL. Without it, `new Strata()` throws `StrataError` with `code: 'webgl-unavailable'` and `<StrataCanvas>` renders a fallback.
 - Run with three.js 0.154 to 0.187 (0.153 fails in the shaders), React 18.3 and 19. Type declarations checked with `skipLibCheck: false` on TypeScript 5.2, 5.6 and 7.0 with `@types/three` 0.160, 0.170 and 0.187. Bundlers: see [Bundlers](docs/getting-started.md#bundlers).
 - Safari and Firefox have not been tested.
-
-Not done yet:
-
-- Paths side by side: the ontology path above, the matching join path below.
 
 ## Contributing
 

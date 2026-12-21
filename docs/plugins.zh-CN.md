@@ -221,10 +221,9 @@ audit.exit()                                     // 回到全景
 | `on(event, cb)` | `() => void` | `enter` 带 `MappingAudit`（`setTheme` 以后也会发），`exit` 带 `null`，`select` 带新的 `AuditTarget \| null`（清单、图上点击、`select` 都算）。 |
 
 ```ts
-interface AuditTarget {
-  kind: 'relation' | 'join' | 'node'
-  id: string   // RelationAudit.id、JoinAudit.id，或者审计的两层里的节点 id
-}
+type AuditTarget =
+  | { kind: 'relation' | 'join' | 'node'; id: string }
+  | { kind: 'path'; nodes: readonly string[] }
 ```
 
 `auditColors(scheme?)` 返回审计在 3D 里用的 `{ gap, weak }`，自己写面板时用。给主题（`auditColors(strata.theme)`）或者 `'dark' | 'light'`，跟着 `theme.diffScheme` 走。React 的 `AuditPanel` 就是这么取的。`kgstrata/audit` 也转出了 `auditMappings` 和它的类型。

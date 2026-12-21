@@ -27,7 +27,7 @@ export type AuditGroup = 'broken' | 'unmapped-upper' | 'unmapped-lower' | 'unuse
 /** One line of the panel: what it points at, its title and why it is a gap. */
 export interface AuditItem {
   group: AuditGroup
-  target: AuditTarget
+  target: Exclude<AuditTarget, { kind: 'path' }>
   title: string
   detail?: string
 }
