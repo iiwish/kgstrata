@@ -47,6 +47,28 @@ it('子图 PNG 按成员统计图层与边，平面排版不绘制层盘，标�
   expect(texts.join(' ')).not.toMatch(/Layers|Example|物理表/)
 })
 
+it('三列图例按实测宽度省略组名和第二行备注，不压缩字形，计数跟随显示的组名', async () => {
+  const s = new Strata(host)
+  s.setData(small(2))
+  const ids = ['c:order', 'c:customer', 'tbl:orders']
+  s.startSubgraph(ids)
+  const groups = ids.map((id, color) => ({
+    name: color ? id : '甲'.repeat(32), note: color ? '短注' : '乙'.repeat(80), color, nodes: [id],
+  }))
+  s.editSubgraph({ groups })
+  const { ctx } = canvasStub()
+  const draw = vi.spyOn(ctx, 'fillText')
+  await s.exportSubgraphImage()
+  // 每列 400，每字 10，名称可用 296，备注每行可用 350。
+  const y = expect.any(Number)
+  expect(draw).toHaveBeenCalledWith('甲'.repeat(28) + '…', 66, y)
+  expect(draw).toHaveBeenCalledWith('1', 40 + 38 + 290, y, 52)
+  expect(draw).toHaveBeenCalledWith('乙'.repeat(35), 66, y)
+  expect(draw).toHaveBeenCalledWith('乙'.repeat(34) + '…', 66, y)
+  expect(draw).toHaveBeenCalledWith('短注', 466, y)
+  expect(s.subgraph?.groups).toEqual(groups)
+})
+
 it('对比路径导出包含端点、路线与共享计数，缺少二维上下文时返回空', async () => {
   const s = branches()
   const comparison = s.comparePaths()!.comparison!

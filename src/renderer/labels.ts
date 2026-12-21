@@ -33,7 +33,7 @@ const ELLIPSIS = '\u2026'
 
 // 按字素切：中日韩、带变音符号的字、emoji 都不会从中间切开。没有 Intl.Segmenter 时按码点切
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
-function graphemes(text: string): string[] {
+export function graphemes(text: string): string[] {
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text)
 }
 

@@ -49,12 +49,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - shell: bash
+        timeout-minutes: 25
         run: pnpm check:bundlers 2>&1 | tee bundlers.log
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: bundler-logs
           path: bundlers.log
+          if-no-files-found: ignore
           retention-days: 14
 
   types-compat:

@@ -1,4 +1,5 @@
 import { message, type MessageKey } from '../locale.js'
+import { graphemes } from '../renderer/labels.js'
 import type { Core } from './core.js'
 import type { NodeExploration } from './explore.js'
 import { drawGraph, fitText } from './print-graph.js'
@@ -78,19 +79,20 @@ function groupLegend(ctx: CanvasRenderingContext2D, c: Core, groups: readonly Su
     ctx.fill()
     ctx.fillStyle = theme.highlight
     ctx.font = '600 16px ' + theme.font
-    ctx.fillText(g.name, x + 26, y, step - 104)
-    const nameWidth = Math.min(ctx.measureText(g.name).width, step - 104)
+    const name = fitText(ctx, g.name, step - 104)
+    ctx.fillText(name, x + 26, y)
+    const nameWidth = ctx.measureText(name).width
     ctx.fillStyle = theme.plate.caption
     ctx.font = '500 14px ' + theme.mono
     ctx.fillText(String(g.nodes.length), x + 38 + nameWidth, y, 52)
     if (!g.note) continue
     ctx.font = '500 14px ' + theme.font
     ctx.fillStyle = theme.label.secondary
-    const chars = Array.from(g.note)
+    const chars = graphemes(g.note)
     let split = chars.length
     while (split && ctx.measureText(chars.slice(0, split).join('')).width > step - 50) split--
-    ctx.fillText(chars.slice(0, split).join(''), x + 26, y + 24, step - 50)
-    ctx.fillText(chars.slice(split).join(''), x + 26, y + 45, step - 50)
+    ctx.fillText(chars.slice(0, split).join(''), x + 26, y + 24)
+    if (split < chars.length) ctx.fillText(fitText(ctx, chars.slice(split).join(''), step - 50), x + 26, y + 45)
   }
   ctx.restore()
   return top

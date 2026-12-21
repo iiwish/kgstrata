@@ -60,6 +60,7 @@ jobs:
       - run: pnpm build:examples
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm check:demo
+        timeout-minutes: 5
       # prepublishOnly 会再跑一遍 pnpm build 和 pnpm check:pack
       - run: pnpm publish --no-git-checks --provenance
         env:
