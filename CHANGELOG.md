@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
 - **Compare ontology paths and joins.** Use `compareOntologyPath` from `kgstrata/headless` to inspect the shortest foreign-key joins for each step. The shop demo highlights the joins and their mappings and marks unreachable or unmapped steps with dashed lines.
@@ -352,7 +354,8 @@ First public version.
 - Type declarations resolve under both `moduleResolution: "bundler"` and `"NodeNext"` (relative imports carry `.js`); `check:pack` type-checks the package both ways.
 - Documentation in English and Simplified Chinese, and four runnable examples (`examples/`).
 
-[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/iiwish/kgstrata/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/iiwish/kgstrata/releases/tag/v0.6.0
 [0.5.0]: https://github.com/iiwish/kgstrata/releases/tag/v0.5.0
 [0.4.1]: https://github.com/iiwish/kgstrata/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/iiwish/kgstrata/compare/v0.3.0...v0.4.0

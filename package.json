@@ -1,6 +1,6 @@
 {
   "name": "kgstrata",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Layered 3D knowledge graphs: an ontology layer, a physical layer and the mappings between them, rendered with three.js.",
   "keywords": [
     "knowledge-graph",
