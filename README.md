@@ -1,83 +1,150 @@
-# kgstrata
+<h1 align="center">kgstrata</h1>
 
-[简体中文](README.zh-CN.md) · **[Live demo](https://iiwish.github.io/kgstrata/?lang=en)**
+<p align="center">A 3D graph library that aligns ontology concepts with the database tables beneath them.</p>
 
-**kgstrata draws layered knowledge graphs in 3D with three.js: an ontology graph above a physical graph (tables and fields), with the mappings between them running vertically.**
+<p align="center">
+  <a href="https://www.npmjs.com/package/kgstrata"><img alt="npm" src="https://img.shields.io/npm/v/kgstrata?color=426789"></a>
+  <a href="https://github.com/iiwish/kgstrata/blob/main/LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-426789"></a>
+  <a href="https://github.com/iiwish/kgstrata/blob/main/docs/getting-started.md"><img alt="TypeScript" src="https://img.shields.io/badge/types-TypeScript-426789"></a>
+</p>
 
-Each layer is a graph with its own relations, and the layers are linked by a many-to-many mapping (which tables each concept lands on). A flat drawing has to mix three kinds of lines in one plane. kgstrata gives each graph its own plane, keeps in-layer relations inside it, and runs the mappings through the third dimension. Tables are placed below the concepts they map to, so mappings that line up do not cross, and the ones that do not line up stand out. More layers (metrics above, dashboards below) work the same way.
+<p align="center">
+  <strong><a href="https://iiwish.github.io/kgstrata/?lang=en&amp;data=threekingdoms">Live Demo</a></strong> &nbsp;·&nbsp;
+  <a href="#documentation">Documentation</a> &nbsp;·&nbsp;
+  <a href="https://github.com/iiwish/kgstrata/blob/main/README.md">English</a> · <a href="https://github.com/iiwish/kgstrata/blob/main/README.zh-CN.md">简体中文</a>
+</p>
 
-[![The demo page: events on top, the sides layer as the hero, and the figures below](docs/images/panorama.png)](https://iiwish.github.io/kgstrata/?lang=en)
+<a href="https://iiwish.github.io/kgstrata/?lang=en&amp;data=threekingdoms">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/three-kingdoms-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/three-kingdoms-light.webp">
+    <img src="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/three-kingdoms-dark.webp" width="100%" alt="Three Kingdoms battles, factions and people on three stacked discs, linked by participation and allegiance">
+  </picture>
+</a>
 
-> **Status: early (0.x).** The API may still change between minor versions; see [CHANGELOG.md](CHANGELOG.md).
+On a flat graph, business relationships, foreign keys and mappings compete for the same space. In kgstrata, read **across** a layer to follow a relationship and **down** to find the table that implements it.
 
-## Features
+The deterministic layout groups **1:1, 1:N, N:1 and N:N** mappings into correspondence blocks. Aligned mappings run side by side without crossing. Dashed lines reveal links between blocks.
 
-- **Aligned layers.** Correspondence blocks (one-to-one, one-to-many, many-to-one, many-to-many) are aligned vertically. The layout is deterministic.
-- **Hero and supporting layers.** One layer fills the view; the others shrink and dim. Switch the hero, follow the selection, or blend continuously with per-layer weights.
-- **Hidden layers with bridges.** Hide a middle layer and the layers it separated get dashed lines through it: metrics connect straight to the tables they land on.
-- **Containment.** Nodes contain children (tables contain fields). Children are folded by default and their relations roll up to the parent with summed weights; double-click to expand.
-- **Relationship discovery.** Search for nodes, explore one or two hops, compare alternative paths by relation type and direction, and save the comparison.
-- **[Custom subgraphs](docs/api.md#free-exploration-and-custom-subgraphs).** Expand selected nodes, prune branches, drag and pin members on an independent plane, and add coloured groups with notes. Restore a JSON bookmark or export a 2560 × 1440 PNG. The demo includes local saves and share links. My subgraphs exports and imports editable JSON files for the same dataset and layer count.
-- **Path replay** (plugin). A question walks through the ontology and down into the tables, step by step.
-- **Version comparison** (plugin). Semantic diff of two versions with [kgdiff](https://github.com/iiwish/kgdiff): added, removed, renamed, merged, re-mapped. Replayable.
-- **Mapping audit** (plugin). Which ontology relations cannot be walked through foreign keys, which foreign keys the ontology does not account for, which nodes have no mapping: gaps marked on the map and listed in a panel. In the shop demo, open Audit → Compare ontology and joins to see shortest joins and gaps for each step.
-- **React components.** `<StrataCanvas>`, hooks and panels (layer list, hero slider, path list, diff panel, audit panel).
-- **Per-instance language and theme.** English and Simplified Chinese; every theme colour can be overridden. A dark theme and a light one (ink on paper).
-- **Names in several languages.** Node, layer, group and relation names can be given per language and follow `setLocale` without a new layout.
-- **Large graphs.** Opt in to lay out in a Web Worker: `setData` returns at once and the picture is swapped when the layout is done.
-- **Headless entry.** Validation, layout and bridge computation without three.js, for Node or Workers.
-- **View state by id.** `strata.view` / `setView()` round-trip through JSON, URLs included.
+## Which relationships have a join path?
 
-## Install
+In the [shop demo](https://iiwish.github.io/kgstrata/?lang=en&data=shop&layers=2), open **Audit → Compare ontology and joins**. Follow a customer from an order to a coupon and its promotion. Only the first step has a join.
 
-```sh
-npm install kgstrata three
+<a href="https://iiwish.github.io/kgstrata/?lang=en&amp;data=shop&amp;layers=2">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/shop-audit-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/shop-audit-light.webp">
+    <img src="https://raw.githubusercontent.com/iiwish/kgstrata/main/docs/images/shop-audit-dark.webp" width="100%" alt="Shop audit highlights the customer-to-order join and marks the missing route to Coupon with a dotted red arc">
+  </picture>
+</a>
+
+| Ontology | Shortest foreign-key path | Audit result |
+| --- | --- | --- |
+| Customer → Order | `customers → orders` | `joined` |
+| Order → Coupon | No join within three hops | `unreachable` |
+| Coupon → Promotion | A mapping is missing | `unmapped` |
+
+`kgstrata/audit` highlights joins and gaps on the graph and lists unaccounted foreign keys. For a report in Node or a Worker, pass an ordered list of concept IDs to `compareOntologyPath`. By default, each step returns up to three equally short join paths. The example below checks the first step using the quick start’s `data.ts`.
+
+```ts
+import { auditMappings, compareOntologyPath } from 'kgstrata/headless'
+import { data } from './data'
+
+const steps = compareOntologyPath(['customer', 'order'], auditMappings(data))
 ```
 
-`three` is a peer dependency (`>=0.154.0 <0.200.0`; 0.154 to 0.187 have been run). The core, path replay and headless entries do not load WebAssembly. The React bindings also require React 18 or 19. The vanilla example's main bundle includes three.js and weighs about 795 kB (220 kB gzipped).
+## From the full graph to a single path
+
+In the [Trojan War](https://iiwish.github.io/kgstrata/?lang=en&data=troy) and [Three Kingdoms](https://iiwish.github.io/kgstrata/?lang=en&data=threekingdoms) demos, events sit above factions and people below them. Switch the main layer, let it follow the selection or blend layers by weight. Hide the middle layer to see dashed bridges across it.
+
+- **Explore.** Search a node, expand one or two hops and compare routes by direction and relation type. Save a comparison or export it as a layered PNG.
+- **Build a subgraph.** Prune branches, drag and pin nodes on a separate plane, then colour and annotate groups. The [layered export](docs/api.md#free-exploration-and-custom-subgraphs) produces a 2560 × 1440 PNG. The demo saves locally, shares links and reopens editable JSON on the same dataset and layer count.
+- **Replay a path.** Use `kgstrata/path` to walk the ontology one step at a time, then follow a mapping down to the tables.
+- **Compare versions.** `kgstrata/diff` uses [kgdiff](https://github.com/iiwish/kgdiff) to replay additions, removals, renames, merges and mapping changes. Open **Changes** to compare Homer with the film *Troy*, or the historical record with *Romance of the Three Kingdoms*.
 
 ## Quick start
 
-The host element needs a size; the canvas fills it.
+### Start from SQL
+
+Already have a schema? [examples/from-ddl](examples/from-ddl) reads a subset of `CREATE TABLE` with unquoted identifiers, inline `REFERENCES` and table-level `FOREIGN KEY` constraints. It builds tables, fields and joins without executing SQL. Add concepts and mappings in [data.ts](examples/from-ddl/src/data.ts), then inspect the Customer → Order → Payment path.
+
+From the repository root
+
+```sh
+pnpm install
+pnpm build
+pnpm --dir examples/from-ddl dev
+```
+
+### Install in your app
+
+```sh
+pnpm add kgstrata three
+pnpm add -D @types/three
+```
+
+Save this two-layer graph as `data.ts`. Both examples below use it.
 
 ```ts
-import { Strata, type StrataData } from 'kgstrata'
+import type { StrataData } from 'kgstrata'
 
-const data: StrataData = {
+export const data: StrataData = {
   version: 2,
   layers: [
     { id: 'onto', name: 'Ontology' },
     { id: 'table', name: 'Tables' },
   ],
   nodes: [
-    { id: 'onto:company', layer: 'onto', label: 'Company' },
-    { id: 'onto:person', layer: 'onto', label: 'Person' },
-    { id: 'tbl:company', layer: 'table', label: 'company', type: 'table' },
-    { id: 'tbl:person', layer: 'table', label: 'person', type: 'table' },
+    { id: 'customer', layer: 'onto', label: 'Customer' },
+    { id: 'order', layer: 'onto', label: 'Order' },
+    { id: 'customers', layer: 'table', label: 'customers', type: 'table' },
+    { id: 'orders', layer: 'table', label: 'orders', type: 'table' },
   ],
   relations: [
-    { source: 'onto:person', target: 'onto:company', type: 'works-for' },
-    { source: 'tbl:person', target: 'tbl:company', type: 'fk' },
-    { source: 'onto:company', target: 'tbl:company', type: 'maps-to' },
-    { source: 'onto:person', target: 'tbl:person', type: 'maps-to' },
+    { source: 'customer', target: 'order', type: 'places' },
+    { source: 'orders', target: 'customers', type: 'fk' },
+    { source: 'customer', target: 'customers', type: 'maps-to' },
+    { source: 'order', target: 'orders', type: 'maps-to' },
   ],
 }
-
-const strata = new Strata(document.getElementById('graph')!, { hero: 'onto' })
-const issues = strata.setData(data) // problems found in the data; [] when clean
-// later: strata.dispose()
 ```
 
-With React (`npm install react react-dom` as well):
+<details open>
+<summary><strong>Vanilla TypeScript</strong> · main.ts</summary>
+
+Run this module after `document.body` exists. The canvas fills its host.
+
+```ts
+import { Strata } from 'kgstrata'
+import { data } from './data'
+
+const host = document.body.appendChild(document.createElement('div'))
+host.style.height = '600px'
+const strata = new Strata(host, { hero: 'onto', locale: 'en' })
+const issues = strata.setData(data)
+if (issues.length) console.warn(issues)
+```
+
+Call `strata.dispose()` when removing the graph.
+
+</details>
+
+<details>
+<summary><strong>React 18 / 19</strong> · Graph.tsx</summary>
+
+```sh
+pnpm add react react-dom
+```
 
 ```tsx
 import { LayerList, StrataCanvas } from 'kgstrata/react'
 import 'kgstrata/react/styles.css'
+import { data } from './data'
 
 export function Graph() {
   return (
-    <StrataCanvas data={data} options={{ hero: 'onto' }} style={{ height: 600 }}>
-      <aside className="kgs-panel" style={{ position: 'absolute', left: 16, top: 16, width: 200, padding: 8 }}>
+    <StrataCanvas data={data} options={{ hero: 'onto', locale: 'en' }} style={{ height: 600 }}>
+      <aside className="kgs-panel" style={{ position: 'absolute', left: 16, top: 16 }}>
         <LayerList />
       </aside>
     </StrataCanvas>
@@ -85,104 +152,62 @@ export function Graph() {
 }
 ```
 
-## Add what you need
+</details>
 
-**Path replay** (`kgstrata/path`, nothing extra to install):
+<details>
+<summary><strong>Data, layout and view state</strong></summary>
 
-```ts
-import { pathPlugin } from 'kgstrata/path'
+- List `layers` from top to bottom, then supply `nodes`, `relations` and optional `groupings`. A relation across layers is a mapping. `primary` and `weight` guide alignment. `nodeStyles` assigns shapes by `type`.
+- Set a field’s `parent` to its table ID. Folded relations roll up to the table and their weights add up. Double-click to expand.
+- `validate` and `setData` return issues with stable codes such as `dangling-relation`. With Worker layout enabled, `setData` returns immediately. Await `strata.ready()` for the new layout.
+- Save `strata.view` as JSON or encode it in a URL. Restore it with `setView()`. Per-instance `setTheme` and `setLocale` switch colours and multilingual names without recomputing layout. English, Simplified Chinese, dark and light themes are built in.
 
-const path = strata.use(pathPlugin())
-path.play(['onto:person', 'onto:company', 'tbl:company'])
-path.on('step', ({ ids, reached }) => console.log(`${reached}/${ids.length}`))
-```
-
-**Version comparison** (`kgstrata/diff`, also `npm install @kgdiff/core @kgdiff/scene @kgdiff/compute`; adds three WebAssembly files, about 1.9 MB):
-
-```ts
-import { diffPlugin } from 'kgstrata/diff'
-
-const diff = strata.use(diffPlugin())
-const result = await diff.show(before, after) // null if superseded
-diff.play(true)
-diff.exit()
-```
-
-Vite 8, webpack 5 and Next.js 16 need no configuration. Vite 6 (dev server), Rollup, esbuild and Parcel 2 need a few lines each; see [Bundlers](docs/getting-started.md#bundlers).
-
-**Mapping audit** (`kgstrata/audit`, nothing extra to install): which ontology relations cannot be walked through foreign keys, which foreign keys nothing accounts for, which nodes have no mapping, drawn on the map.
-
-```ts
-import { auditPlugin } from 'kgstrata/audit'
-
-const audit = strata.use(auditPlugin())
-const result = audit.show() // also as plain JSON: auditMappings in kgstrata/headless
-audit.select({ kind: 'relation', id: result!.relations[0].id })
-```
-
-**Headless** (`kgstrata/headless`, no three.js needed at runtime):
-
-```ts
-import { validate, resolve, layoutStrata } from 'kgstrata/headless'
-
-const issues = validate(data)
-const layout = layoutStrata(resolve(data).resolved) // positions, blocks, mapping classes
-```
-
-## Data contract at a glance
-
-Start with the [DDL example](examples/from-ddl) to convert table definitions into a physical layer and add concepts and mappings.
-
-Four flat lists: `layers` (top to bottom), `nodes`, `relations`, optional `groupings`.
-
-- A relation between two nodes of the same layer stays in that layer; between layers it is a mapping. There is one relation type.
-- `parent` means "contained in" (a field in a table). Relations on folded children roll up to the parent, weights summed.
-- `weight` and `primary` on mappings decide which mapping aligns a block.
-- `type` says what a node is; the `nodeStyles` option decides its shape.
-- `setData` and `validate` return issues with stable codes (`duplicate-node`, `dangling-relation`, …) instead of throwing.
-
-Full reference: [docs/data.md](docs/data.md).
-
-## Documentation
-
-| Page | Contents |
-|---|---|
-| [Getting started](docs/getting-started.md) | Install, minimal page, sizing, cleanup, common problems |
-| [Data contract](docs/data.md) | Layers, nodes, relations, groupings, containment, all validation codes |
-| [API](docs/api.md) | `Strata` members, options, view state, events, camera shots |
-| [Plugins](docs/plugins.md) | Path replay, version comparison, mapping audit, writing your own plugin |
-| [React](docs/react.md) | `<StrataCanvas>`, hooks, panels, CSS variables, SSR |
-| [Theming and languages](docs/theming-and-i18n.md) | `locale`, `setLocale`, registering a language, `setTheme`, every theme field |
-| [Headless](docs/headless.md) | Validation, layout, mapping audit and bridges without rendering |
-| [Design](docs/design.md) | The rules behind alignment, composition and visuals |
-| [Examples](examples) | Runnable vanilla, React, diff and custom-plugin examples |
+</details>
 
 ## Entry points
 
-| Import | Contents | Needs |
-|---|---|---|
-| `kgstrata` | `Strata`, plugin contract, everything in `headless` | `three` |
+`d3-force` is the only direct runtime dependency. Import each plugin separately. Only version comparison loads WebAssembly (three files, about 1.9 MB).
+
+| Import | Purpose | Runtime peers |
+| --- | --- | --- |
+| `kgstrata` | `Strata`, plugin contract and headless exports | `three` |
+| `kgstrata/headless` | Validate, resolve, lay out, audit and compute bridges in Node or Workers | None (no `three`) |
 | `kgstrata/path` | `pathPlugin()` | `three` |
+| `kgstrata/audit` | `auditPlugin()`, `compareOntologyPath` | `three` |
 | `kgstrata/diff` | `diffPlugin()`, kgdiff adapter | `three`, `@kgdiff/*` |
-| `kgstrata/audit` | `auditPlugin()` | `three` |
-| `kgstrata/headless` | validate, normalize, layout, mapping audit, proportions, bridges, types | — |
-| `kgstrata/internals` | model, styler, renderer types for take-over plugins (**not covered by semver**) | `three` |
-| `kgstrata/react` | `<StrataCanvas>`, hooks, panels | `three`, `react` |
+| `kgstrata/react` | `<StrataCanvas>`, hooks, `<LayerList>`, `<HeroMixSlider>` | `three`, `react` |
 | `kgstrata/react/path` | `<PathList>` | `three`, `react` |
-| `kgstrata/react/diff` | `<DiffPanel>` | `three`, `react`, `@kgdiff/*` |
 | `kgstrata/react/audit` | `<AuditPanel>` | `three`, `react` |
-| `kgstrata/react/styles.css` | optional panel styles | — |
+| `kgstrata/react/diff` | `<DiffPanel>` | `three`, `react`, `@kgdiff/*` |
+| `kgstrata/react/styles.css` | Optional panel styles | — |
+| `kgstrata/internals` | Take-over plugin internals, outside semver guarantees | `three` |
 
-## Browser support and status
+For version comparison, install all three kgdiff peers (each `^0.12.3`).
 
-- Needs WebGL. Without it, `new Strata()` throws `StrataError` with `code: 'webgl-unavailable'` and `<StrataCanvas>` renders a fallback.
-- Run with three.js 0.154 to 0.187 (0.153 fails in the shaders), React 18.3 and 19. Type declarations checked with `skipLibCheck: false` on TypeScript 5.2, 5.6 and 7.0 with `@types/three` 0.160, 0.170 and 0.187. Bundlers: see [Bundlers](docs/getting-started.md#bundlers).
-- Safari and Firefox have not been tested.
+```sh
+pnpm add @kgdiff/core@^0.12.3 @kgdiff/scene@^0.12.3 @kgdiff/compute@^0.12.3
+```
 
-## Contributing
+## Documentation
 
-The demo page is online at <https://iiwish.github.io/kgstrata/> (built from `main`). To run it locally, clone the repository and run `pnpm install && pnpm dev` (http://localhost:5207; `?layers=2`, `?layers=4`, `?stress=3000` change the data; the English demo is the Trojan War and the Chinese one is the Three Kingdoms, both with events, sides and figures from top to bottom: alliances and wars between sides are one graph, ties between figures are another, who fights for which side is the mapping, and families contain their members; the Changes tab compares Homer with the 2004 film *Troy* (and the official history with the novel *Romance of the Three Kingdoms*). `?data=troy` and `?data=threekingdoms` pick one, `?data=shop` switches to a made-up online store (an ontology and its tables, with metrics and dashboards on top), `?lang=en` / `?lang=zh` switches between English and Chinese, and `?theme=light` opens it in the light theme). See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, module boundaries, adding a language and running the examples. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+| Guide | Reference |
+| --- | --- |
+| [Getting started](docs/getting-started.md) · installation and bundlers | [API](docs/api.md) · options, events and camera |
+| [Data contract](docs/data.md) · schema and validation | [Headless](docs/headless.md) · layout and mapping audits |
+| [React](docs/react.md) · panels, hooks and SSR | [Plugins](docs/plugins.md) · built-ins and custom plugins |
+| [Themes and languages](docs/theming-and-i18n.md) · colours and labels | [Design](docs/design.md) · alignment and composition |
 
-## License
+### Compatibility
 
-[MIT](LICENSE)
+**v0.6.0** · APIs may change between minor releases. See the [changelog](CHANGELOG.md).
+
+- **WebGL** · Without WebGL, `new Strata()` throws `StrataError` with code `webgl-unavailable`. `<StrataCanvas>` renders a fallback. Safari and Firefox remain untested.
+- **Peers** · `three` and optional `@types/three` accept `>=0.154.0 <0.200.0`. Tested with three.js 0.154–0.187 and React 18.3 and 19. Shaders fail on 0.153.
+- **TypeScript** · Declarations checked with TypeScript 5.2 / 5.6 / 7.0 × `@types/three` 0.160 / 0.170 / 0.187 (`skipLibCheck: false`).
+- **Bundlers** · The vanilla example’s main bundle weighs about 796 kB including three.js (221 kB gzipped). Diff works out of the box with Vite 8, webpack 5 and Next.js 16. See [configuration](docs/getting-started.md#bundlers) for Vite 6 dev, Rollup, esbuild and Parcel 2.
+
+### Run the demo locally
+
+Clone the repository and run `pnpm install && pnpm dev` at the root. Open `http://localhost:5207` and try `?layers=2`, `?data=shop&layers=4` (dashboards and metrics), `?stress=3000`, `?lang=en`, `?lang=zh` or `?theme=light`. The hosted demo builds from `main`.
+
+[Examples](examples) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
